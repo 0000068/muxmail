@@ -1,0 +1,51 @@
+:root {
+  color-scheme: dark;
+  font: 12px/1.25 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  background: #0f1117;
+  color: #a4adbe;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; user-select: none; }
+.rail {
+  width: 56px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 0 8px;
+  background: linear-gradient(160deg, #1c212c, #0f1117 65%);
+  border-right: 1px solid #2c3240;
+}
+.brand { padding: 4px 0 12px; color: #9aeddc; }
+nav, footer { display: grid; justify-items: center; gap: 6px; }
+footer { margin-top: auto; border-top: 1px solid #303540; padding-top: 8px; }
+button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: 44px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { background: #252b36; color: white; }
+button[aria-pressed="true"] { background: #203b39; color: #abf3dd; border-color: #335952; }
+button:focus-visible { outline: 2px solid #9aeddc; outline-offset: 1px; }
+button span, #status { font-size: 10px; }
+footer button { height: 34px; }
+#status { color: #ffc6ac; }
+svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -2,25 +2,37 @@ use tauri::{
     image::Image,
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle,
+    AppHandle, Emitter, Manager, WebviewWindow,
 };
 use tauri_plugin_window_state::AppHandleExt;
 
-use crate::{geometry_flags, state::Tab, window};
+use crate::geometry_flags;
+
+pub fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    app.get_webview_window("main")
+        .ok_or(tauri::Error::WindowNotFound)
+}
+pub fn reveal(app: &AppHandle) -> tauri::Result<()> {
+    let w = main_window(app)?;
+    w.show()?;
+    w.unminimize()?;
+    w.set_focus()
+}
 
 fn toggle(app: &AppHandle) -> tauri::Result<()> {
-    let main = window::main_window(app)?;
+    let main = main_window(app)?;
     if main.is_visible()? && !main.is_minimized()? {
         main.hide()
     } else {
-        window::reveal(app)
+        reveal(app)
     }
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
         .text("show", "显示主窗口")
-        .text("mail", "主力邮局")
+        .text("all", "全部邮件")
+        .text("cloud", "主力邮局")
         .text("temp", "临时邮箱")
         .separator()
         .text("quit", "退出 MuxMail")
@@ -35,7 +47,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event {
+            } = event
+            {
                 if let Err(error) = toggle(tray.app_handle()) {
                     eprintln!("Tray toggle: {error}");
                 }
@@ -43,9 +56,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         })
         .on_menu_event(|app, event| {
             let result = match event.id().as_ref() {
-                "show" => window::reveal(app),
-                "mail" => window::switch(app, Tab::Mail).and_then(|_| window::reveal(app)),
-                "temp" => window::switch(app, Tab::Temp).and_then(|_| window::reveal(app)),
+                "show" => reveal(app),
+                filter @ ("all" | "cloud" | "temp") => {
+                    reveal(app).and_then(|_| app.emit("tray:filter", filter))
+                }
                 "quit" => {
                     if let Err(error) = app.save_window_state(geometry_flags()) {
                         eprintln!("Cannot save window geometry: {error}");

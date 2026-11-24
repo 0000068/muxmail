@@ -1,10 +1,16 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore
 
-foreach ($file in 'src-tauri/tauri.conf.json', 'src-tauri/capabilities/local-ui.json') {
-    $null = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -ErrorAction Stop
+if (Test-Path 'src-tauri/capabilities/local-ui.json') { throw 'Legacy capability remains' }
+foreach ($file in 'src-tauri/tauri.conf.json', 'src-tauri/capabilities/main.json') {
+    $null = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
     Write-Output "JSON OK  $file"
 }
+
+$privateDomain = ('0' * 5) + '68' + '.xyz'
+$sources = @(Get-ChildItem src,src-tauri/src -File -Recurse) + @(Get-Item src-tauri/tauri.conf.json,index.html)
+if ($sources | Select-String -SimpleMatch $privateDomain -Encoding UTF8) { throw 'Private domain in source' }
+Write-Output 'Privacy OK  no private domain in app sources'
 
 $expected = @{ '32x32.png' = 32; '128x128.png' = 128; '128x128@2x.png' = 256; 'icon.png' = 256 }
 $dir = 'src-tauri/icons'
@@ -31,6 +37,7 @@ foreach ($file in Get-ChildItem $dir -File | Sort-Object Name) {
         finally { $stream.Dispose() }
         if ($count -lt 1 -or $decoder.Frames.Count -ne $count) { throw "Bad ICO directory: $file" }
         $sizes = $decoder.Frames | Sort-Object PixelWidth | ForEach-Object { "$($_.PixelWidth)x$($_.PixelHeight)" }
+        if (($sizes -join ',') -ne '16x16,32x32,48x48,256x256') { throw "Unexpected ICO frame sizes: $file" }
         Write-Output "ICO  OK  $($file.Name)  $magic  $($sizes -join ', ')"
     }
 }

@@ -1,18 +1,24 @@
 {
   "name": "muxmail",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "vue-tsc --noEmit",
     "build": "vite build",
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5"
+    "@tauri-apps/api": "^2.12.5",
+    "dompurify": "^3.2.4",
+    "vue": "^3.5.13"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.6",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "vue-tsc": "^3.3.14",
     "typescript": "~5.9.3",
     "vite": "^7.3.8"
   }

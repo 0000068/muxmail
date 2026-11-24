@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Local MuxMail workspace and its validated native commands",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-is-maximized",
+    "core:window:allow-hide", "core:window:allow-close",
+    "core:event:allow-listen", "core:event:allow-unlisten",
+    "allow-get-config-state", "allow-save-preferences",
+    "allow-test-and-connect-cloud-mail", "allow-disconnect-cloud-mail",
+    "allow-test-and-connect-temp-mail", "allow-disconnect-temp-mail", "allow-clear-all-local-data",
+    "allow-fetch-unified-inbox", "allow-create-temp-mailbox", "allow-import-temp-mailbox",
+    "allow-delete-temp-mailbox", "allow-copy-temp-mailbox-jwt",
+    "allow-mark-mail-read", "allow-delete-mail", "allow-download-cloud-attachment",
+    "allow-open-external-url", "allow-copy-text", "allow-hide-to-tray"
+  ]
+}

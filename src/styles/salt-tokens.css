@@ -1,0 +1,36 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --salt-bg: #f3f3f3;
+  --salt-surface: #fafafa;
+  --salt-sub-bg: rgba(255, 255, 255, 0.82);
+  --salt-sub-bg-hover: rgba(255, 255, 255, 0.96);
+  --salt-popup: #ffffff;
+  --salt-glass: rgba(247, 247, 249, 0.78);
+  --salt-highlight: #0470e6;
+  --salt-highlight-soft: rgba(4, 112, 230, 0.1);
+  --salt-text: #1e1715;
+  --salt-sub-text: #8c8c8c;
+  --salt-stroke: rgba(140, 140, 140, 0.16);
+  --salt-danger: #d93025;
+  --salt-success: #16a34a;
+  --salt-radius-card: 12px;
+  --salt-radius-btn: 10px;
+  --salt-radius-pill: 999px;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --salt-bg: #202020;
+  --salt-surface: #262626;
+  --salt-sub-bg: rgba(255, 255, 255, 0.06);
+  --salt-sub-bg-hover: rgba(255, 255, 255, 0.1);
+  --salt-popup: #303030;
+  --salt-glass: rgba(34, 34, 36, 0.78);
+  --salt-highlight: #0088ff;
+  --salt-highlight-soft: rgba(0, 136, 255, 0.16);
+  --salt-text: #ebeef1;
+  --salt-sub-text: rgba(225, 230, 235, 0.68);
+  --salt-stroke: rgba(225, 230, 235, 0.1);
+  --salt-danger: #ff5c5c;
+  --salt-success: #22c55e;
+}

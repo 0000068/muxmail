@@ -1,0 +1,54 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  Account,
+  Capabilities,
+  Inbox,
+  InboxQuery,
+  Preferences,
+  PublicConfig,
+  Source,
+  TempMailbox,
+} from "../types/mail";
+
+export const api = {
+  config: () => invoke<PublicConfig>("get_config_state"),
+  preferences: (p: Preferences) => invoke<void>("save_preferences", { ...p }),
+  cloud: (url: string, label: string, email: string, password: string) =>
+    invoke<Account[]>("test_and_connect_cloud_mail", {
+      url,
+      label,
+      email,
+      password,
+    }),
+  disconnectCloud: () => invoke<void>("disconnect_cloud_mail"),
+  temp: (url: string, label: string, sitePassword: string) =>
+    invoke<Capabilities>("test_and_connect_temp_mail", {
+      url,
+      label,
+      sitePassword,
+    }),
+  disconnectTemp: () => invoke<void>("disconnect_temp_mail"),
+  clear: () => invoke<void>("clear_all_local_data"),
+  inbox: (q: InboxQuery) => invoke<Inbox>("fetch_unified_inbox", { ...q }),
+  create: (enableRandomSubdomain: boolean, name?: string, domain?: string) =>
+    invoke<TempMailbox>("create_temp_mailbox", {
+      name,
+      domain,
+      enableRandomSubdomain,
+    }),
+  importBox: (jwt: string) =>
+    invoke<TempMailbox>("import_temp_mailbox", { jwt }),
+  destroy: (address: string) =>
+    invoke<void>("delete_temp_mailbox", { address }),
+  copyJwt: (address: string) =>
+    invoke<void>("copy_temp_mailbox_jwt", { address }),
+  read: (source: Source, mailId: number, tempAddress: string | null) =>
+    invoke<void>("mark_mail_read", { source, mailId, tempAddress }),
+  delete: (source: Source, mailId: number, tempAddress: string | null) =>
+    invoke<void>("delete_mail", { source, mailId, tempAddress }),
+  download: (key: string, filename: string) =>
+    invoke<string>("download_cloud_attachment", { key, filename }),
+  open: (url: string) => invoke<void>("open_external_url", { url }),
+  copy: (text: string) => invoke<void>("copy_text", { text }),
+  hide: () => invoke<void>("hide_to_tray"),
+};

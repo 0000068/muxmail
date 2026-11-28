@@ -1,36 +1,98 @@
+/* Authentic Moriafly/SaltUI Desktop Tokens — Pure Neutral Graphite & Crisp Light (Zero AI blue-slate or neon glow) */
 :root,
 [data-theme="light"] {
   color-scheme: light;
   --salt-bg: #f3f3f3;
-  --salt-surface: #fafafa;
-  --salt-sub-bg: rgba(255, 255, 255, 0.82);
-  --salt-sub-bg-hover: rgba(255, 255, 255, 0.96);
+  --salt-pane: #f7f7f7;
+  --salt-canvas: #f3f3f3;
+  --salt-sub-bg: #ffffff;
+  --salt-sub-bg-hover: rgba(0, 0, 0, 0.04);
+  --salt-well: #e8e8e8;
+  --salt-well-hover: #dfdfdf;
+  --salt-input: #f2f2f2;
+  --salt-input-focus: #ffffff;
   --salt-popup: #ffffff;
-  --salt-glass: rgba(247, 247, 249, 0.78);
+  --salt-glass: rgba(247, 247, 247, 0.9);
+  --salt-scrim: rgba(0, 0, 0, 0.24);
+
   --salt-highlight: #0470e6;
-  --salt-highlight-soft: rgba(4, 112, 230, 0.1);
+  --salt-highlight-hover: #0361c9;
+  --salt-highlight-text: #0468d6;
+  --salt-highlight-soft: rgba(4, 112, 230, 0.09);
+  --salt-highlight-ring: rgba(4, 112, 230, 0.22);
+  --salt-selected: rgba(4, 112, 230, 0.1);
+
   --salt-text: #1e1715;
-  --salt-sub-text: #8c8c8c;
-  --salt-stroke: rgba(140, 140, 140, 0.16);
+  --salt-sub-text: #6f6f6f;
+  --salt-tertiary-text: #9a9a9a;
+
+  --salt-stroke: rgba(0, 0, 0, 0.08);
+  --salt-stroke-strong: rgba(0, 0, 0, 0.13);
+  --salt-divider: rgba(0, 0, 0, 0.065);
+
   --salt-danger: #d93025;
-  --salt-success: #16a34a;
-  --salt-radius-card: 12px;
-  --salt-radius-btn: 10px;
+  --salt-danger-soft: rgba(217, 48, 37, 0.08);
+  --salt-success: #15803d;
+  --salt-success-soft: rgba(21, 128, 61, 0.1);
+  --salt-warning: #b45309;
+  --salt-warning-soft: rgba(180, 83, 9, 0.1);
+  --salt-temp: #0e7490;
+  --salt-temp-soft: rgba(14, 116, 144, 0.1);
+
+  --salt-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px var(--salt-stroke);
+  --salt-shadow-card: 0 0 0 1px var(--salt-stroke);
+  --salt-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.11), 0 0 0 1px var(--salt-stroke);
+  --salt-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+
+  --salt-radius-sm: 5px;
+  --salt-radius-btn: 7px;
+  --salt-radius-card: 10px;
+  --salt-radius-modal: 12px;
   --salt-radius-pill: 999px;
 }
+
 [data-theme="dark"] {
   color-scheme: dark;
+  /* Pure neutral Windows 11 / SaltUI dark graphite — zero blue-slate cast */
   --salt-bg: #202020;
-  --salt-surface: #262626;
-  --salt-sub-bg: rgba(255, 255, 255, 0.06);
-  --salt-sub-bg-hover: rgba(255, 255, 255, 0.1);
-  --salt-popup: #303030;
-  --salt-glass: rgba(34, 34, 36, 0.78);
+  --salt-pane: #1c1c1c;
+  --salt-canvas: #191919;
+  --salt-sub-bg: #262626;
+  --salt-sub-bg-hover: rgba(255, 255, 255, 0.055);
+  --salt-well: #141414;
+  --salt-well-hover: #1a1a1a;
+  --salt-input: #1b1b1b;
+  --salt-input-focus: #222222;
+  --salt-popup: #2c2c2c;
+  --salt-glass: rgba(28, 28, 28, 0.92);
+  --salt-scrim: rgba(0, 0, 0, 0.45);
+
   --salt-highlight: #0088ff;
-  --salt-highlight-soft: rgba(0, 136, 255, 0.16);
+  --salt-highlight-hover: #1c96ff;
+  --salt-highlight-text: #5cb3ff;
+  --salt-highlight-soft: rgba(0, 136, 255, 0.14);
+  --salt-highlight-ring: rgba(0, 136, 255, 0.3);
+  --salt-selected: rgba(255, 255, 255, 0.085);
+
   --salt-text: #ebeef1;
-  --salt-sub-text: rgba(225, 230, 235, 0.68);
-  --salt-stroke: rgba(225, 230, 235, 0.1);
-  --salt-danger: #ff5c5c;
-  --salt-success: #22c55e;
+  --salt-sub-text: #9a9a9a;
+  --salt-tertiary-text: #6e6e6e;
+
+  --salt-stroke: rgba(255, 255, 255, 0.075);
+  --salt-stroke-strong: rgba(255, 255, 255, 0.12);
+  --salt-divider: rgba(255, 255, 255, 0.06);
+
+  --salt-danger: #f26464;
+  --salt-danger-soft: rgba(242, 100, 100, 0.12);
+  --salt-success: #3fb975;
+  --salt-success-soft: rgba(63, 185, 117, 0.12);
+  --salt-warning: #e0a038;
+  --salt-warning-soft: rgba(224, 160, 56, 0.12);
+  --salt-temp: #4cc2d8;
+  --salt-temp-soft: rgba(76, 194, 216, 0.12);
+
+  --salt-shadow-sm: 0 0 0 1px var(--salt-stroke);
+  --salt-shadow-card: 0 0 0 1px var(--salt-stroke);
+  --salt-shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--salt-stroke-strong);
+  --salt-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
 }

@@ -23,6 +23,7 @@ const defaults: PublicConfig = {
 };
 export const s = reactive({
   cfg: structuredClone(defaults),
+  resolvedTheme: "light" as "light" | "dark",
   ready: false,
   onboarding: true,
   onboardingRevision: 0,
@@ -47,25 +48,27 @@ export const s = reactive({
   boxDialog: "" as "" | "create" | "import",
   busy: false,
   notice: "",
+  noticeKind: "info" as "info" | "error",
   confirm: null as null | { title: string; action: () => Promise<void> },
 });
 const localRead = new Set<string>();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
   timer: ReturnType<typeof setTimeout>;
-export function notify(message: string) {
+export function notify(message: string, kind: "info" | "error" = "info") {
   s.notice = message;
+  s.noticeKind = kind;
   clearTimeout(timer);
   timer = setTimeout(() => {
     s.notice = "";
-  }, 4500);
+  }, 4200);
 }
 export async function action(fn: () => Promise<unknown>, success?: string) {
   try {
     await fn();
-    if (success) notify(success);
+    if (success) notify(success, "info");
   } catch (e) {
-    notify(String(e));
+    notify(String(e), "error");
   }
 }
 export const copy = (text: string) =>
@@ -156,7 +159,7 @@ export async function refresh(append = false) {
     }
     if (s.cfg.tempMail) s.cfg.tempMail.mailboxes = res.tempMailboxes;
   } catch (e) {
-    if (ticket === generation) notify(String(e));
+    if (ticket === generation) notify(String(e), "error");
   } finally {
     if (ticket === generation) s.loading = false;
   }
@@ -183,6 +186,16 @@ export const visible = computed(() =>
 export const selected = computed(() =>
   visible.value.find((m) => keyOf(m) === s.selected),
 );
+export const unreadCounts = computed(() => {
+  let cloud = 0,
+    temp = 0;
+  for (const m of s.mails) {
+    if (!m.unread) continue;
+    if (m.source === "cloud") cloud++;
+    else temp++;
+  }
+  return { all: cloud + temp, cloud, temp };
+});
 export function filter(f: Filter, account: number | null = null, address = "") {
   s.drawer = false;
   s.menu = false;
@@ -227,13 +240,15 @@ export function searchHistory() {
 }
 export async function prefs(change: Partial<Preferences>) {
   const { theme, closeToTray, blockRemoteImages, listPaneWidth } = s.cfg;
-  const next = {
+  const next: Preferences = {
     theme,
     closeToTray,
     blockRemoteImages,
     listPaneWidth,
     ...change,
   };
+  // HiDPI pointer drag can yield fractional pixels; Rust expects u32.
+  next.listPaneWidth = Math.round(Math.max(260, Math.min(460, next.listPaneWidth)));
   await api.preferences(next);
   Object.assign(s.cfg, next);
 }
@@ -286,11 +301,27 @@ export async function makeBox(
     );
     await refresh();
   } catch (e) {
-    notify(String(e));
+    notify(String(e), "error");
     await action(loadConfig);
   } finally {
     s.busy = false;
   }
+}
+export function selectRelative(delta: 1 | -1) {
+  const list = visible.value;
+  if (!list.length) return;
+  const idx = list.findIndex((m) => keyOf(m) === s.selected);
+  const nextIdx =
+    idx === -1
+      ? delta > 0
+        ? 0
+        : list.length - 1
+      : Math.max(0, Math.min(list.length - 1, idx + delta));
+  s.selected = keyOf(list[nextIdx]);
+}
+export function toggleQuickTheme() {
+  const next = s.resolvedTheme === "dark" ? "light" : "dark";
+  return action(() => prefs({ theme: next }));
 }
 export function mark(m: UnifiedMail) {
   return action(async () => {

@@ -2,11 +2,14 @@
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { action, s } from "../stores/app";
-const win = isTauri() ? getCurrentWindow() : null,
-  maximized = ref(false);
+import { action, s, toggleQuickTheme } from "../stores/app";
+import Icon from "./Icon.vue";
+
+const win = isTauri() ? getCurrentWindow() : null;
+const maximized = ref(false);
 let stop: (() => void) | undefined,
   disposed = false;
+
 onMounted(async () => {
   if (!win) return;
   const update = async () => {
@@ -19,48 +22,82 @@ onMounted(async () => {
     await action(update);
   }
 });
+
 onBeforeUnmount(() => {
   disposed = true;
   stop?.();
 });
+
 const status = computed(() =>
   s.errors.length
-    ? "连接需检查"
+    ? "连接异常"
     : s.cfg.cloudMail && s.cfg.tempMail
-      ? "双邮局已连接"
+      ? "双邮局"
       : s.cfg.cloudMail
-        ? "主力已连接"
+        ? s.cfg.cloudMail.label || "主力邮局"
         : s.cfg.tempMail
-          ? "临时已连接"
-          : "尚未连接",
+          ? s.cfg.tempMail.label || "临时邮箱"
+          : "未连接",
 );
 </script>
 <template>
   <header class="titlebar" data-tauri-drag-region>
-    <button title="导航菜单" @click="s.drawer = !s.drawer">☰</button>
-    <strong data-tauri-drag-region>MuxMail</strong>
-    <button class="status" @click="s.settings = true">
-      <i :class="{ online: !s.errors.length && !s.cfg.needsOnboarding }" />
-      {{ status }}
-    </button>
-    <div class="drag" data-tauri-drag-region></div>
-    <button aria-label="最小化" @click="win && action(() => win!.minimize())">
-      <svg viewBox="0 0 16 16"><path d="M3 9h10" /></svg>
-    </button>
     <button
-      :aria-label="maximized ? '还原' : '最大化'"
-      @click="win && action(() => win!.toggleMaximize())"
+      class="titlebar-menu"
+      title="导航菜单"
+      aria-label="导航菜单"
+      @click="s.drawer = !s.drawer"
     >
-      <svg viewBox="0 0 16 16">
-        <path :d="maximized ? 'M5 3h8v8 M3 5h8v8H3z' : 'M3 3h10v10H3z'" />
-      </svg>
+      <Icon name="menu" :size="15" />
     </button>
+    <div class="titlebar-brand" data-tauri-drag-region>
+      <strong>MuxMail</strong>
+    </div>
     <button
-      class="window-close"
-      aria-label="关闭"
-      @click="win && action(() => win!.close())"
+      class="titlebar-status"
+      title="连接与设置"
+      @click="s.settings = true"
     >
-      <svg viewBox="0 0 16 16"><path d="m3 3 10 10m0-10L3 13" /></svg>
+      <i
+        class="status-dot"
+        :class="{
+          online: !s.errors.length && !s.cfg.needsOnboarding,
+          error: s.errors.length > 0,
+        }"
+      />
+      <span>{{ status }}</span>
     </button>
+    <div class="titlebar-drag" data-tauri-drag-region />
+    <button
+      class="titlebar-tool"
+      :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+      :aria-label="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+      @click="toggleQuickTheme"
+    >
+      <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="14" />
+    </button>
+    <div class="win-controls">
+      <button
+        class="win-btn"
+        aria-label="最小化"
+        @click="win && action(() => win!.minimize())"
+      >
+        <Icon name="minimize" :size="13" />
+      </button>
+      <button
+        class="win-btn"
+        :aria-label="maximized ? '还原' : '最大化'"
+        @click="win && action(() => win!.toggleMaximize())"
+      >
+        <Icon :name="maximized ? 'restore' : 'maximize'" :size="12" />
+      </button>
+      <button
+        class="win-btn close"
+        aria-label="关闭"
+        @click="win && action(() => win!.close())"
+      >
+        <Icon name="close" :size="13" />
+      </button>
+    </div>
   </header>
 </template>

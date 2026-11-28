@@ -4,7 +4,10 @@ import { isTauri } from "@tauri-apps/api/core";
 import { api } from "../api/ipc";
 import { ask, s, connectionChanged, notify } from "../stores/app";
 import type { Source } from "../types/mail";
-const p = defineProps<{ source: Source; edit?: boolean }>();
+import Icon from "./Icon.vue";
+
+const p = defineProps<{ source: Source; edit?: boolean; flat?: boolean }>();
+const emit = defineEmits<{ done: [] }>();
 const cloud = p.source === "cloud",
   current = () => (cloud ? s.cfg.cloudMail : s.cfg.tempMail);
 const url = ref(current()?.url || ""),
@@ -16,6 +19,7 @@ const secret = ref(""),
   message = ref(""),
   ok = ref(false);
 const locked = computed(() => !!current() && !p.edit);
+
 function parsedOrigin(value: string): string | null {
   try {
     return new URL(value).origin;
@@ -23,6 +27,7 @@ function parsedOrigin(value: string): string | null {
     return null;
   }
 }
+
 async function connect() {
   if (!isTauri()) {
     message.value = "请在 MuxMail 桌面应用中连接邮局。";
@@ -41,6 +46,7 @@ async function connect() {
   }
   await submit();
 }
+
 async function submit() {
   busy.value = true;
   ok.value = false;
@@ -53,7 +59,7 @@ async function submit() {
         email.value,
         secret.value,
       );
-      message.value = `已连接 · ${accounts.length} 个主力地址`;
+      message.value = `已连接 · 拉取到 ${accounts.length} 个主力地址`;
     } else {
       const site = await api.temp(
         url.value,
@@ -65,12 +71,14 @@ async function submit() {
     secret.value = "";
     ok.value = true;
     await connectionChanged();
+    emit("done");
   } catch (e) {
     message.value = String(e);
   } finally {
     busy.value = false;
   }
 }
+
 function disconnect() {
   ask(
     cloud
@@ -84,24 +92,30 @@ function disconnect() {
       message.value = "";
       await connectionChanged();
       notify("连接已断开");
+      emit("done");
     },
   );
 }
 </script>
 <template>
-  <form class="card connection" @submit.prevent="connect">
-    <small class="eyebrow">
-      {{ cloud ? "CLOUD-MAIL" : "CLOUDFLARE TEMP EMAIL" }}
-    </small>
-    <h2>
-      {{ cloud ? "主力邮局" : "临时邮箱" }}
-      <small v-if="current()" class="good">● 已连接</small>
-    </h2>
-    <fieldset :disabled="locked || busy">
-      <label>
-        HTTPS 实例地址
+  <form
+    class="conn-form"
+    :class="{ 'salt-card': !edit, 'conn-inline': edit }"
+    @submit.prevent="connect"
+  >
+    <div v-if="!edit" class="conn-meta-row">
+      <span class="conn-meta-title">
+        {{ cloud ? "cloud-mail 实例" : "cloudflare_temp_email 实例" }}
+      </span>
+      <span v-if="current()" class="status-text good">已连接</span>
+    </div>
+
+    <fieldset class="salt-form-group" :disabled="locked || busy">
+      <label class="salt-form-row">
+        <span class="salt-form-label">实例地址</span>
         <input
           v-model.trim="url"
+          class="salt-row-input"
           inputmode="url"
           required
           :placeholder="
@@ -109,51 +123,81 @@ function disconnect() {
           "
         />
       </label>
-      <label>
-        显示名称
-        <input v-model="label" maxlength="48" />
+
+      <label class="salt-form-row">
+        <span class="salt-form-label">显示名称</span>
+        <input v-model="label" class="salt-row-input" maxlength="48" />
       </label>
-      <label v-if="cloud">
-        登录邮箱
+
+      <label v-if="cloud" class="salt-form-row">
+        <span class="salt-form-label">登录邮箱</span>
         <input
           v-model.trim="email"
+          class="salt-row-input"
           type="email"
           required
-          placeholder="you@example.com"
+          placeholder="admin@example.com"
           autocomplete="username"
         />
       </label>
-      <label>
-        {{ cloud ? "登录密码" : "站点访问密码（选填）" }}
-        <span class="inputrow">
+
+      <label class="salt-form-row">
+        <span class="salt-form-label">
+          {{ cloud ? "登录密码" : "访问密码" }}
+        </span>
+        <span class="salt-row-secret">
           <input
             v-model="secret"
+            class="salt-row-input"
             :type="show ? 'text' : 'password'"
             :required="cloud"
-            :placeholder="edit && !cloud && s.cfg.tempMail?.hasSitePassword
-              ? '已保存密码，重连或修改时需重新输入'
-              : undefined"
+            :placeholder="
+              edit && !cloud && s.cfg.tempMail?.hasSitePassword
+                ? '已保存，重连时需重新输入'
+                : cloud
+                  ? '输入账号登录密码'
+                  : '选填，未设置可留空'
+            "
             autocomplete="off"
           />
-          <button type="button" @click="show = !show">
-            {{ show ? "隐藏" : "显示" }}
+          <button
+            type="button"
+            class="input-eye-inline"
+            :aria-label="show ? '隐藏密码' : '显示密码'"
+            @click="show = !show"
+          >
+            <Icon :name="show ? 'eye-off' : 'eye'" :size="14" />
           </button>
         </span>
       </label>
     </fieldset>
-    <div class="row">
-      <button class="primary" :disabled="busy || locked">
-        {{ busy ? "正在验证…" : locked ? "✓ 已连接" : "测试并连接" }}
-      </button>
-      <button
-        type="button"
-        v-if="edit && current()"
-        class="danger"
-        @click="disconnect"
+
+    <div class="conn-actions">
+      <small
+        role="status"
+        class="conn-msg"
+        :class="ok ? 'good' : 'error'"
       >
-        断开
-      </button>
+        {{ message }}
+      </small>
+      <div class="row">
+        <button
+          v-if="edit && current()"
+          type="button"
+          class="danger-btn"
+          @click="disconnect"
+        >
+          断开
+        </button>
+        <button
+          :class="locked ? 'connected-btn' : 'primary'"
+          :disabled="busy || locked"
+        >
+          <Icon v-if="locked" name="check" :size="14" />
+          <Icon v-else-if="busy" name="refresh" :size="14" class="spin" />
+          <span>{{ busy ? "验证中…" : locked ? "已连接" : "测试并连接" }}</span>
+        </button>
+      </div>
     </div>
-    <small role="status" :class="ok ? 'good' : 'error'">{{ message }}</small>
   </form>
 </template>

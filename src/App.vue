@@ -18,7 +18,12 @@ import {
   selected,
   selectRelative,
 } from "./stores/app";
-import type { Filter, SyncNewMailsEvent, SyncStatus } from "./types/mail";
+import type {
+  Filter,
+  SyncNewMailsEvent,
+  SyncStatus,
+  UpdateProgress,
+} from "./types/mail";
 import TitleBar from "./components/TitleBar.vue";
 import OnboardingView from "./components/OnboardingView.vue";
 import MailListPane from "./components/MailListPane.vue";
@@ -27,6 +32,7 @@ import NavDrawer from "./components/NavDrawer.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import MailboxDialog from "./components/MailboxDialog.vue";
 import ComposeModal from "./components/ComposeModal.vue";
+import SetupGuideModal from "./components/SetupGuideModal.vue";
 import Icon from "./components/Icon.vue";
 
 const list = ref<InstanceType<typeof MailListPane>>();
@@ -47,6 +53,7 @@ function keys(e: KeyboardEvent) {
     e.preventDefault();
     if (s.menu) s.menu = false;
     else if (s.confirm) s.confirm = null;
+    else if (s.guide) s.guide = false;
     else if (s.compose) requestCloseCompose();
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
@@ -62,6 +69,7 @@ function keys(e: KeyboardEvent) {
     s.drawer ||
     s.boxDialog ||
     s.compose ||
+    s.guide ||
     s.onboarding;
   if (modalOpen) return;
 
@@ -134,6 +142,7 @@ onMounted(async () => {
         if (!s.onboarding) {
           s.settings = false;
           s.boxDialog = "";
+          s.guide = false;
           filter(e.payload);
         }
       }),
@@ -147,6 +156,9 @@ onMounted(async () => {
       listen<boolean>("app:dnd", (e) => {
         s.cfg.dnd = e.payload;
         s.syncStatus.dnd = e.payload;
+      }),
+      listen<UpdateProgress>("update:progress", (e) => {
+        s.updateProgress = e.payload;
       }),
     ]);
     if (disposed) {
@@ -184,6 +196,7 @@ onBeforeUnmount(() => {
   <Transition name="modal"><SettingsModal v-if="s.settings" /></Transition>
   <Transition name="modal"><MailboxDialog v-if="s.boxDialog" /></Transition>
   <Transition name="modal"><ComposeModal v-if="s.compose" /></Transition>
+  <Transition name="modal"><SetupGuideModal v-if="s.guide" /></Transition>
   <Transition name="modal">
     <div v-if="s.confirm" class="overlay" @click.self="s.confirm = null">
       <div class="modal small" role="alertdialog" aria-modal="true">

@@ -38,7 +38,10 @@ export type IconName =
   | "edit"
   | "bell"
   | "bell-off"
-  | "expand";
+  | "expand"
+  | "book"
+  | "cloud-off"
+  | "arrow-up-circle";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -195,6 +198,19 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     </template>
     <template v-else-if="name === 'expand'">
       <path d="M15 4h5v5M20 4l-6.5 6.5M9 20H4v-5M4 20l6.5-6.5" />
+    </template>
+    <template v-else-if="name === 'book'">
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z" />
+      <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+    </template>
+    <template v-else-if="name === 'cloud-off'">
+      <path d="M3 3l18 18" />
+      <path d="M9.6 6.2A5.5 5.5 0 0 1 18.5 10a4 4 0 0 1 1.4 7.4" />
+      <path d="M7.5 8.5A4.5 4.5 0 0 0 6.5 17.5h9.5" />
+    </template>
+    <template v-else-if="name === 'arrow-up-circle'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16V8m0 0-3.5 3.5M12 8l3.5 3.5" />
     </template>
   </svg>
 </template>

@@ -1,0 +1,380 @@
+use std::{
+    fs::{self, File},
+    io::Write,
+    process::Command,
+    time::Duration,
+};
+
+use reqwest::{redirect, Client, StatusCode};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_window_state::AppHandleExt;
+use url::Url;
+
+use crate::geometry_flags;
+
+const REPO_API_LATEST: &str = "https://api.github.com/repos/0000068/muxmail/releases/latest";
+const RELEASES_URL: &str = "https://github.com/0000068/muxmail/releases";
+const DOWNLOAD_PREFIX: &str = "/0000068/muxmail/releases/download/";
+const MAX_INSTALLER_BYTES: u64 = 120 * 1024 * 1024;
+const ALLOWED_HOSTS: &[&str] = &[
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_name: String,
+    pub notes: String,
+    pub published_at: String,
+    pub release_url: String,
+    pub installer_name: Option<String>,
+    pub installer_size: u64,
+    pub verified_download_ready: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub stage: String,
+    pub downloaded: u64,
+    pub total: u64,
+    pub message: String,
+}
+
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Deserialize)]
+struct GhRelease {
+    tag_name: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    published_at: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
+}
+
+struct ResolvedRelease {
+    info: UpdateInfo,
+    installer_url: Option<String>,
+    expected_sha256: Option<String>,
+}
+
+fn is_allowed_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url
+            .host_str()
+            .is_some_and(|h| ALLOWED_HOSTS.iter().any(|allowed| h.eq_ignore_ascii_case(allowed)))
+}
+
+fn is_trusted_release_asset(raw: &str) -> bool {
+    let Ok(u) = Url::parse(raw) else {
+        return false;
+    };
+    u.scheme() == "https"
+        && u.host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
+        && u.path().starts_with(DOWNLOAD_PREFIX)
+        && u.username().is_empty()
+        && u.password().is_none()
+}
+
+fn build_client(timeout_secs: u64) -> Result<Client, String> {
+    Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent(format!("MuxMail/{}", env!("CARGO_PKG_VERSION")))
+        .redirect(redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() <= 5 && is_allowed_host(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()
+        .map_err(|_| "无法初始化更新网络客户端".into())
+}
+
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer(latest: &str, current: &str) -> bool {
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+fn parse_sha256_for(sums_text: &str, filename: &str) -> Option<String> {
+    for line in sums_text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name_raw) = parts.next() else {
+            continue;
+        };
+        let name = name_raw.trim_start_matches('*');
+        if name.eq_ignore_ascii_case(filename)
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+async fn resolve_latest() -> Result<ResolvedRelease, String> {
+    let current = env!("CARGO_PKG_VERSION").to_owned();
+    let client = build_client(20)?;
+    let res = client
+        .get(REPO_API_LATEST)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| "连接 GitHub Releases 失败，请检查网络或代理".to_string())?;
+
+    if res.status() == StatusCode::NOT_FOUND {
+        return Ok(ResolvedRelease {
+            info: UpdateInfo {
+                current_version: current.clone(),
+                latest_version: current,
+                has_update: false,
+                release_name: "当前已是最新版本".into(),
+                notes: String::new(),
+                published_at: String::new(),
+                release_url: RELEASES_URL.into(),
+                installer_name: None,
+                installer_size: 0,
+                verified_download_ready: false,
+            },
+            installer_url: None,
+            expected_sha256: None,
+        });
+    }
+
+    if !res.status().is_success() {
+        return Err(format!("检查更新失败（HTTP {}）", res.status()));
+    }
+
+    let release: GhRelease = res
+        .json()
+        .await
+        .map_err(|_| "解析 GitHub Release 元数据失败".to_string())?;
+
+    let latest = release.tag_name.trim().trim_start_matches(['v', 'V']).to_owned();
+    let has_update = is_newer(&latest, &current);
+
+    let installer = release
+        .assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower.ends_with("-setup.exe") && is_trusted_release_asset(&a.browser_download_url)
+        })
+        .or_else(|| {
+            release.assets.iter().find(|a| {
+                let lower = a.name.to_ascii_lowercase();
+                lower.ends_with(".exe") && is_trusted_release_asset(&a.browser_download_url)
+            })
+        });
+
+    let sums_asset = release.assets.iter().find(|a| {
+        a.name.eq_ignore_ascii_case("SHA256SUMS.txt")
+            && is_trusted_release_asset(&a.browser_download_url)
+    });
+
+    let mut expected_sha256 = None;
+    if has_update {
+        if let (Some(inst), Some(sums)) = (installer, sums_asset) {
+            if let Ok(resp) = client.get(&sums.browser_download_url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(text) = resp.text().await {
+                        expected_sha256 = parse_sha256_for(&text, &inst.name);
+                    }
+                }
+            }
+        }
+    }
+
+    let release_url = if release.html_url.starts_with("https://github.com/0000068/muxmail/") {
+        release.html_url
+    } else {
+        RELEASES_URL.into()
+    };
+
+    Ok(ResolvedRelease {
+        info: UpdateInfo {
+            current_version: current,
+            latest_version: if latest.is_empty() {
+                release.tag_name.clone()
+            } else {
+                latest
+            },
+            has_update,
+            release_name: if release.name.trim().is_empty() {
+                release.tag_name
+            } else {
+                release.name
+            },
+            notes: release.body.chars().take(2400).collect(),
+            published_at: release.published_at,
+            release_url,
+            installer_name: installer.map(|a| a.name.clone()),
+            installer_size: installer.map(|a| a.size).unwrap_or(0),
+            verified_download_ready: installer.is_some() && expected_sha256.is_some(),
+        },
+        installer_url: installer.map(|a| a.browser_download_url.clone()),
+        expected_sha256,
+    })
+}
+
+pub async fn check() -> Result<UpdateInfo, String> {
+    resolve_latest().await.map(|r| r.info)
+}
+
+fn emit_progress(app: &AppHandle, stage: &str, downloaded: u64, total: u64, message: impl Into<String>) {
+    let _ = app.emit(
+        "update:progress",
+        UpdateProgress {
+            stage: stage.into(),
+            downloaded,
+            total,
+            message: message.into(),
+        },
+    );
+}
+
+pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
+    emit_progress(app, "downloading", 0, 0, "正在获取最新版本信息…");
+    let resolved = resolve_latest().await?;
+    if !resolved.info.has_update {
+        return Err("当前已是最新版本".into());
+    }
+    let Some(url) = resolved.installer_url else {
+        return Err("该版本未提供 Windows 安装程序，请前往 Release 页面手动下载".into());
+    };
+    let Some(filename) = resolved.info.installer_name else {
+        return Err("未找到有效安装文件名".into());
+    };
+    let Some(expected_hash) = resolved.expected_sha256 else {
+        return Err("该版本缺少 SHA256SUMS.txt 校验文件，为确保安全请前往 GitHub Release 页面手动下载".into());
+    };
+
+    if filename.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || !filename.to_ascii_lowercase().ends_with(".exe")
+    {
+        return Err("安装包文件名异常，已终止更新".into());
+    }
+
+    let client = build_client(300)?;
+    let mut res = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|_| "下载更新安装包失败，请检查网络或稍后重试".to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("下载更新失败（HTTP {}）", res.status()));
+    }
+
+    let total = res.content_length().unwrap_or(resolved.info.installer_size);
+    if total > MAX_INSTALLER_BYTES {
+        return Err("安装包体积超出安全上限，已中止下载".into());
+    }
+
+    let dir = std::env::temp_dir().join("MuxMail-update");
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时更新目录：{e}"))?;
+    let dest = dir.join(&filename);
+    let mut file = File::create(&dest).map_err(|e| format!("无法写入安装包：{e}"))?;
+
+    let mut hasher = Sha256::new();
+    let mut downloaded: u64 = 0;
+    let mut last_reported: u64 = 0;
+
+    let download_result: Result<(), String> = async {
+        while let Some(chunk) = res
+            .chunk()
+            .await
+            .map_err(|_| "安装包下载中断，请重试".to_string())?
+        {
+            downloaded = downloaded.saturating_add(chunk.len() as u64);
+            if downloaded > MAX_INSTALLER_BYTES {
+                return Err("安装包体积超出安全上限，已中止下载".into());
+            }
+            file.write_all(&chunk)
+                .map_err(|e| format!("写入安装包失败：{e}"))?;
+            hasher.update(&chunk);
+            if downloaded.saturating_sub(last_reported) >= 65_536 || downloaded == total {
+                last_reported = downloaded;
+                emit_progress(app, "downloading", downloaded, total, "正在下载安装包…");
+            }
+        }
+        file.sync_all().map_err(|e| format!("刷新安装包失败：{e}"))?;
+        Ok(())
+    }
+    .await;
+    drop(file);
+
+    if let Err(err) = download_result {
+        let _ = fs::remove_file(&dest);
+        emit_progress(app, "error", downloaded, total, err.clone());
+        return Err(err);
+    }
+
+    emit_progress(app, "verifying", downloaded, total, "正在校验 SHA-256 完整性…");
+    let actual_hash = hex_encode(&hasher.finalize());
+    if actual_hash != expected_hash {
+        let _ = fs::remove_file(&dest);
+        let msg = "SHA-256 完整性校验失败，已删除损坏文件";
+        emit_progress(app, "error", downloaded, total, msg);
+        return Err(msg.into());
+    }
+
+    emit_progress(app, "launching", downloaded, total, "校验通过，正在启动安装向导…");
+    Command::new(&dest)
+        .spawn()
+        .map_err(|e| format!("无法启动安装向导：{e}"))?;
+
+    let _ = app.save_window_state(geometry_flags());
+    app.exit(0);
+    Ok(())
+}

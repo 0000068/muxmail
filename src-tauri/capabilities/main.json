@@ -16,6 +16,8 @@
     "allow-delete-temp-mailbox", "allow-copy-temp-mailbox-jwt",
     "allow-mark-mail-read", "allow-delete-mail", "allow-download-cloud-attachment",
     "allow-open-external-url", "allow-copy-text", "allow-hide-to-tray",
-    "allow-send-cloud-email", "allow-get-sync-status", "allow-toggle-dnd"
+    "allow-send-cloud-email", "allow-get-sync-status", "allow-toggle-dnd",
+    "allow-get-cached-inbox", "allow-clear-mail-cache",
+    "allow-check-for-update", "allow-download-and-install-update"
   ]
 }

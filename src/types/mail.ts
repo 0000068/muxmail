@@ -132,3 +132,29 @@ export interface ComposeDraft {
   text: string;
   dirty?: boolean;
 }
+export interface CachedInbox {
+  schemaVersion: number;
+  updatedAtMs: number;
+  mails: UnifiedMail[];
+  cloudAccounts: Account[];
+  cacheBytes: number;
+}
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseName: string;
+  notes: string;
+  publishedAt: string;
+  releaseUrl: string;
+  installerName: string | null;
+  installerSize: number;
+  verifiedDownloadReady: boolean;
+}
+export interface UpdateProgress {
+  stage: "downloading" | "verifying" | "launching" | "done" | "error" | string;
+  downloaded: number;
+  total: number;
+  message: string;
+}
+export type GuideTab = "start" | "cloud" | "temp";

@@ -1,20 +1,47 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api/ipc";
+import { formatBytes } from "../mail-format";
 import {
+  APP_VERSION,
   s,
   action,
   ask,
-  prefs,
-  toggleDnd,
+  checkUpdate,
+  clearMailCache,
   connectionChanged,
+  installUpdate,
+  open,
+  openGuide,
+  prefs,
+  refreshCacheStats,
+  toggleDnd,
 } from "../stores/app";
 import type { Source } from "../types/mail";
+import AppLogo from "./AppLogo.vue";
 import ConnectionCard from "./ConnectionCard.vue";
 import SaltSwitch from "./SaltSwitch.vue";
 import Icon from "./Icon.vue";
 
 const editing = ref<Source | "">("");
+
+onMounted(() => {
+  void refreshCacheStats();
+  if (s.settingsEditTarget) {
+    editing.value = s.settingsEditTarget;
+    s.settingsEditTarget = "";
+  }
+});
+
+watch(
+  () => s.settingsEditTarget,
+  (target) => {
+    if (target) {
+      editing.value = target;
+      s.settingsEditTarget = "";
+    }
+  },
+);
 
 const pollOptions: [number, string][] = [
   [15, "15秒"],
@@ -55,12 +82,20 @@ const tempSyncLabel = computed(() => {
   return "临时待机（无活跃邮箱）";
 });
 
+const updatePercent = computed(() => {
+  const p = s.updateProgress;
+  if (!p) return 0;
+  if (p.stage === "verifying" || p.stage === "launching") return 100;
+  if (!p.total) return 0;
+  return Math.min(100, Math.round((p.downloaded / p.total) * 100));
+});
+
 function toggleEdit(src: Source) {
   editing.value = editing.value === src ? "" : src;
 }
 
 function clear() {
-  ask("清空本机所有配置与临时邮箱凭证？请先备份需要保留的凭证。", async () => {
+  ask("清空本机所有配置、缓存与临时邮箱凭证？请先备份需要保留的凭证。", async () => {
     await api.clear();
     await connectionChanged();
     s.settings = false;
@@ -89,7 +124,20 @@ function clear() {
       </header>
 
       <section class="drawer-section">
-        <span class="drawer-section-title">邮局连接</span>
+        <div class="row spread" style="padding: 0 4px">
+          <span class="drawer-section-title" style="padding: 0">邮局连接</span>
+          <button
+            type="button"
+            class="ghost settings-guide-link"
+            @click="
+              s.settings = false;
+              openGuide('start');
+            "
+          >
+            <Icon name="book" :size="12" />
+            <span>如何自建域名邮局？</span>
+          </button>
+        </div>
         <div class="salt-group">
           <div class="salt-group-item">
             <div class="salt-group-item-copy">
@@ -321,8 +369,27 @@ function clear() {
       </section>
 
       <section class="drawer-section">
-        <span class="drawer-section-title">本地数据</span>
+        <span class="drawer-section-title">本地数据与离线缓存</span>
         <div class="salt-group">
+          <div class="salt-group-item">
+            <div class="salt-group-item-copy">
+              <strong>本地离线邮件缓存</strong>
+              <small>
+                {{
+                  s.cacheCount
+                    ? `已缓存 ${s.cacheCount} 封邮件（${formatBytes(s.cacheBytes)}），启动秒开且断网可读`
+                    : "暂无缓存，拉取收件箱后自动建立（上限 200 封）"
+                }}
+              </small>
+            </div>
+            <button
+              type="button"
+              :disabled="!s.cacheCount"
+              @click="action(clearMailCache)"
+            >
+              清除缓存
+            </button>
+          </div>
           <div
             class="salt-group-item"
             style="flex-direction: column; align-items: stretch; gap: 8px"
@@ -340,12 +407,146 @@ function clear() {
           <div class="salt-group-item">
             <div class="salt-group-item-copy">
               <strong>清空本机所有数据</strong>
-              <small>移除全部邮局连接与临时邮箱凭证并回到引导页</small>
+              <small>移除全部邮局连接、缓存与临时邮箱凭证并回到引导页</small>
             </div>
             <button type="button" class="danger-btn" @click="clear">
               清空数据
             </button>
           </div>
+        </div>
+      </section>
+
+      <section class="drawer-section">
+        <span class="drawer-section-title">关于与更新</span>
+        <div class="salt-group">
+          <div class="salt-group-item">
+            <div class="row" style="gap: 11px">
+              <AppLogo :size="34" />
+              <div class="salt-group-item-copy">
+                <strong>MuxMail v{{ APP_VERSION }}</strong>
+                <small>MIT 开源 · 仅在手动点击时向 GitHub Releases 检查更新</small>
+              </div>
+            </div>
+            <div class="row">
+              <button
+                type="button"
+                @click="
+                  s.settings = false;
+                  openGuide('start');
+                "
+              >
+                <Icon name="book" :size="14" />
+                <span>使用指南</span>
+              </button>
+              <button
+                type="button"
+                class="tonal"
+                :disabled="s.checkingUpdate || s.installingUpdate"
+                @click="checkUpdate()"
+              >
+                <Icon
+                  :name="s.checkingUpdate ? 'refresh' : 'arrow-up-circle'"
+                  :size="14"
+                  :class="{ spin: s.checkingUpdate }"
+                />
+                <span>{{ s.checkingUpdate ? "检查中…" : "检查更新" }}</span>
+              </button>
+            </div>
+          </div>
+
+          <Transition name="slide-down">
+            <div
+              v-if="s.updateInfo || s.updateError"
+              class="salt-group-item update-panel"
+            >
+              <p v-if="s.updateError" class="error" style="font-size: 12.5px">
+                {{ s.updateError }}
+              </p>
+
+              <template v-else-if="s.updateInfo?.hasUpdate">
+                <div class="row spread" style="width: 100%">
+                  <div class="salt-group-item-copy">
+                    <strong>
+                      发现新版本 v{{ s.updateInfo.latestVersion }}
+                      <span
+                        v-if="s.updateInfo.installerSize"
+                        class="inline-state muted"
+                      >
+                        {{ formatBytes(s.updateInfo.installerSize) }}
+                      </span>
+                    </strong>
+                    <small>
+                      支持 SHA-256 完整性校验后一键拉起安装器原地升级
+                    </small>
+                  </div>
+                  <div class="row">
+                    <button
+                      type="button"
+                      class="ghost"
+                      @click="open(s.updateInfo.releaseUrl)"
+                    >
+                      <span>Release</span>
+                      <Icon name="external" :size="12" />
+                    </button>
+                    <button
+                      v-if="s.updateInfo.verifiedDownloadReady"
+                      type="button"
+                      class="primary"
+                      :disabled="s.installingUpdate"
+                      @click="installUpdate"
+                    >
+                      <Icon
+                        :name="s.installingUpdate ? 'refresh' : 'download'"
+                        :size="14"
+                        :class="{ spin: s.installingUpdate }"
+                      />
+                      <span>
+                        {{ s.installingUpdate ? "更新中…" : "一键下载并安装" }}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="s.updateProgress" class="update-progress-wrap">
+                  <div class="row spread">
+                    <small class="muted">{{ s.updateProgress.message }}</small>
+                    <small class="muted tabular">
+                      {{
+                        s.updateProgress.total
+                          ? `${updatePercent}% · ${formatBytes(s.updateProgress.downloaded)} / ${formatBytes(s.updateProgress.total)}`
+                          : ""
+                      }}
+                    </small>
+                  </div>
+                  <div class="progress-track">
+                    <div
+                      class="progress-fill"
+                      :style="{ width: `${updatePercent}%` }"
+                    />
+                  </div>
+                </div>
+
+                <pre v-if="s.updateInfo.notes" class="update-notes scroll">{{
+                  s.updateInfo.notes
+                }}</pre>
+              </template>
+
+              <div v-else-if="s.updateInfo" class="row spread" style="width: 100%">
+                <span class="row" style="gap: 7px; font-size: 12.5px">
+                  <Icon name="check-circle" :size="15" class="good" />
+                  <span>当前 v{{ s.updateInfo.currentVersion }} 已是最新版本</span>
+                </span>
+                <button
+                  type="button"
+                  class="ghost"
+                  @click="open(s.updateInfo.releaseUrl)"
+                >
+                  <span>查看发布页</span>
+                  <Icon name="external" :size="12" />
+                </button>
+              </div>
+            </div>
+          </Transition>
         </div>
       </section>
     </section>

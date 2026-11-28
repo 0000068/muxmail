@@ -21,6 +21,7 @@ use tokio_tungstenite::tungstenite::{
 
 use crate::{
     adapters::{cloud_mail, Source, UnifiedMail},
+    cache::MailCache,
     config::{normalize_poll_seconds, Cloud, Store},
     http::{self, Http},
     inbox,
@@ -179,6 +180,7 @@ async fn poll_cloud_latest(
             mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
             let fresh = notifier.dispatch(app, cfg.prefs.dnd, &mails);
             if !fresh.is_empty() {
+                app.state::<MailCache>().merge_incoming(&fresh);
                 let _ = app.emit(
                     "sync:new-mails",
                     NewMailsEvent {
@@ -598,6 +600,7 @@ async fn temp_loop(app: AppHandle) {
         mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
         let fresh = notifier.dispatch(&app, latest_cfg.prefs.dnd, &mails);
         if !fresh.is_empty() {
+            app.state::<MailCache>().merge_incoming(&fresh);
             let _ = app.emit(
                 "sync:new-mails",
                 NewMailsEvent {

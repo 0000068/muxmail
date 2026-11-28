@@ -6,13 +6,19 @@ import type {
   Account,
   ComposeDraft,
   Filter,
+  GuideTab,
   Preferences,
   PublicConfig,
   SendEmailArgs,
   ServiceError,
+  Source,
   SyncStatus,
   UnifiedMail,
+  UpdateInfo,
+  UpdateProgress,
 } from "../types/mail";
+
+export const APP_VERSION = "1.0.0";
 
 const defaults: PublicConfig = {
   theme: "system",
@@ -43,6 +49,7 @@ export const s = reactive({
   resolvedTheme: "light" as "light" | "dark",
   ready: false,
   onboarding: true,
+  onboardingTab: "cloud" as Source,
   onboardingRevision: 0,
   startupError: "",
   mails: [] as UnifiedMail[],
@@ -59,12 +66,24 @@ export const s = reactive({
   more: false,
   total: 0,
   loading: false,
+  usingCache: false,
+  cacheBytes: 0,
+  cacheCount: 0,
+  cacheUpdatedAt: 0,
   sending: false,
   drawer: false,
   settings: false,
+  settingsEditTarget: "" as Source | "",
+  guide: false,
+  guideTab: "start" as GuideTab,
   menu: false,
   boxDialog: "" as "" | "create" | "import",
   compose: null as ComposeDraft | null,
+  checkingUpdate: false,
+  installingUpdate: false,
+  updateInfo: null as UpdateInfo | null,
+  updateError: "",
+  updateProgress: null as UpdateProgress | null,
   busy: false,
   notice: "",
   noticeKind: "info" as "info" | "error",
@@ -100,6 +119,24 @@ export const open = (url: string) => action(() => api.open(url));
 export const copyJwt = (address: string) =>
   action(() => api.copyJwt(address), "访问凭证已复制");
 
+export function openGuide(tab: GuideTab = "start") {
+  s.drawer = false;
+  s.menu = false;
+  s.guideTab = tab;
+  s.guide = true;
+}
+
+export function openConnectTarget(src: Source) {
+  s.guide = false;
+  s.drawer = false;
+  if (s.onboarding) {
+    s.onboardingTab = src;
+  } else {
+    s.settingsEditTarget = src;
+    s.settings = true;
+  }
+}
+
 export async function loadConfig() {
   s.cfg = await api.config();
 }
@@ -113,6 +150,97 @@ export async function loadSyncStatus() {
   }
 }
 
+export async function refreshCacheStats() {
+  if (!isTauri()) return;
+  try {
+    const cached = await api.cachedInbox();
+    s.cacheBytes = cached.cacheBytes;
+    s.cacheCount = cached.mails.length;
+    s.cacheUpdatedAt = cached.updatedAtMs;
+  } catch {
+    // Ignore transient read issues.
+  }
+}
+
+async function hydrateFromCache() {
+  if (!isTauri()) return;
+  try {
+    const cached = await api.cachedInbox();
+    s.cacheBytes = cached.cacheBytes;
+    s.cacheCount = cached.mails.length;
+    s.cacheUpdatedAt = cached.updatedAtMs;
+    if (cached.mails.length && !s.mails.length) {
+      s.mails = cached.mails;
+      s.accounts = cached.cloudAccounts;
+      s.usingCache = true;
+    }
+  } catch {
+    // Non-fatal: live fetch will still run immediately.
+  }
+}
+
+export async function clearMailCache() {
+  await api.clearCache();
+  s.cacheBytes = 0;
+  s.cacheCount = 0;
+  s.cacheUpdatedAt = 0;
+  s.usingCache = false;
+  notify("本地离线邮件缓存已清空");
+}
+
+export async function checkUpdate(silentError = false) {
+  if (s.checkingUpdate || s.installingUpdate) return;
+  if (!isTauri()) {
+    s.updateInfo = {
+      currentVersion: APP_VERSION,
+      latestVersion: APP_VERSION,
+      hasUpdate: false,
+      releaseName: `MuxMail v${APP_VERSION}`,
+      notes: "",
+      publishedAt: "",
+      releaseUrl: "https://github.com/0000068/muxmail/releases",
+      installerName: null,
+      installerSize: 0,
+      verifiedDownloadReady: false,
+    };
+    return;
+  }
+  s.checkingUpdate = true;
+  s.updateError = "";
+  try {
+    const info = await api.checkUpdate();
+    s.updateInfo = info;
+    if (!info.hasUpdate && !silentError) {
+      notify(`当前 v${info.currentVersion} 已是最新版本`);
+    }
+  } catch (e) {
+    s.updateError = String(e);
+    if (!silentError) notify(String(e), "error");
+  } finally {
+    s.checkingUpdate = false;
+  }
+}
+
+export async function installUpdate() {
+  if (s.installingUpdate) return;
+  s.installingUpdate = true;
+  s.updateError = "";
+  s.updateProgress = {
+    stage: "downloading",
+    downloaded: 0,
+    total: s.updateInfo?.installerSize ?? 0,
+    message: "准备下载更新…",
+  };
+  try {
+    await api.installUpdate();
+  } catch (e) {
+    s.updateError = String(e);
+    notify(String(e), "error");
+  } finally {
+    s.installingUpdate = false;
+  }
+}
+
 export async function init() {
   if (isTauri()) {
     try {
@@ -123,6 +251,9 @@ export async function init() {
     }
   }
   s.onboarding = s.cfg.needsOnboarding;
+  if (!s.onboarding) {
+    await hydrateFromCache();
+  }
   s.ready = true;
   if (!s.onboarding) await refresh();
 }
@@ -130,6 +261,7 @@ export async function init() {
 export function resetList() {
   ++generation;
   s.loading = false;
+  s.usingCache = false;
   s.mails = [];
   s.selected = "";
   s.errors = [];
@@ -150,6 +282,7 @@ export async function connectionChanged() {
   resetList();
   await loadConfig();
   await loadSyncStatus();
+  await refreshCacheStats();
   if (s.cfg.needsOnboarding) {
     s.onboardingRevision++;
     s.filter = "all";
@@ -177,12 +310,23 @@ export async function refresh(append = false) {
     });
     if (ticket !== generation) return;
     s.errors = res.errors;
+    const cloudFailed = res.errors.some((e) => e.source === "cloud");
+    const tempFailed = res.errors.some((e) => e.source === "temp");
+    const allConnectedFailed =
+      (!s.cfg.cloudMail || cloudFailed) && (!s.cfg.tempMail || tempFailed);
+
     const rows = new Map<string, UnifiedMail>();
     if (s.serverSearch) for (const m of searchSeed) rows.set(keyOf(m), m);
-    if (append) {
-      const tempFailed = res.errors.some((e) => e.source === "temp");
+    // Keep cached rows for any service that failed to reach the network.
+    if (append || cloudFailed || tempFailed) {
       for (const m of s.mails) {
-        if (m.source === "cloud" || tempFailed) rows.set(keyOf(m), m);
+        if (
+          (append && m.source === "cloud") ||
+          (m.source === "cloud" && cloudFailed) ||
+          (m.source === "temp" && tempFailed)
+        ) {
+          rows.set(keyOf(m), m);
+        }
       }
     }
     for (const m of res.mails) {
@@ -192,15 +336,22 @@ export async function refresh(append = false) {
     s.mails = [...rows.values()].sort(
       (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
     );
-    if (!append || !res.errors.some((e) => e.source === "cloud")) {
-      s.accounts = res.cloudAccounts;
+    s.usingCache = allConnectedFailed && s.mails.length > 0;
+    if (!append || !cloudFailed) {
+      if (!cloudFailed) s.accounts = res.cloudAccounts;
       s.cursor = res.cloudCursorId;
       s.more = res.cloudHasMore;
       s.total = res.cloudTotal;
     }
     if (s.cfg.tempMail) s.cfg.tempMail.mailboxes = res.tempMailboxes;
+    if (!append && !s.serverSearch && s.kind === 0 && s.account === null) {
+      void refreshCacheStats();
+    }
   } catch (e) {
-    if (ticket === generation) notify(String(e), "error");
+    if (ticket === generation) {
+      if (s.mails.length) s.usingCache = true;
+      notify(String(e), "error");
+    }
   } finally {
     if (ticket === generation) s.loading = false;
   }
@@ -233,9 +384,11 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
   s.mails = [...rows.values()].sort(
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
+  s.usingCache = false;
   if (incoming.some((m) => m.source === "cloud")) {
     s.total += incoming.filter((m) => m.source === "cloud").length;
   }
+  void refreshCacheStats();
 }
 
 export const visible = computed(() =>
@@ -280,6 +433,7 @@ export function filter(f: Filter, account: number | null = null, address = "") {
     (f === "cloud" && !s.cfg.cloudMail) ||
     (f === "temp" && !s.cfg.tempMail)
   ) {
+    s.settingsEditTarget = f;
     s.settings = true;
     return;
   }
@@ -360,6 +514,7 @@ export async function toggleDnd(enabled: boolean) {
 
 export function openCompose(partial?: Partial<ComposeDraft>) {
   if (!s.cfg.cloudMail) {
+    s.settingsEditTarget = "cloud";
     s.settings = true;
     notify("请先连接主力邮局后再发信", "error");
     return;
@@ -451,6 +606,7 @@ export async function makeBox(
 ) {
   if (s.busy) return;
   if (!s.cfg.tempMail) {
+    s.settingsEditTarget = "temp";
     s.settings = true;
     return;
   }

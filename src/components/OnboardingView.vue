@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
+import AppLogo from "./AppLogo.vue";
 import ConnectionCard from "./ConnectionCard.vue";
 import Icon from "./Icon.vue";
-import { enter, s } from "../stores/app";
-import type { Source } from "../types/mail";
+import { enter, openGuide, s } from "../stores/app";
 
-const tab = ref<Source>("cloud");
-const tabIdx = computed(() => (tab.value === "cloud" ? 0 : 1));
+const tabIdx = computed(() => (s.onboardingTab === "cloud" ? 0 : 1));
 const connectedCount = computed(
   () => (s.cfg.cloudMail ? 1 : 0) + (s.cfg.tempMail ? 1 : 0),
 );
@@ -15,10 +14,15 @@ const connectedCount = computed(
   <main class="welcome scroll">
     <section class="setup-sheet">
       <header class="setup-header">
-        <h1>连接到你的邮局</h1>
-        <p class="muted">
-          配置主力邮局或临时邮箱（可只连其一，随时在设置中增改）
-        </p>
+        <div class="row" style="gap: 12px">
+          <AppLogo :size="38" />
+          <div class="setup-header-copy">
+            <h1>连接到你的邮局</h1>
+            <p class="muted">
+              配置主力邮局或临时邮箱（可只连其一，随时在设置中增改）
+            </p>
+          </div>
+        </div>
       </header>
 
       <div
@@ -32,9 +36,9 @@ const connectedCount = computed(
           type="button"
           role="tab"
           class="seg-btn"
-          :class="{ active: tab === 'cloud' }"
-          :aria-selected="tab === 'cloud'"
-          @click="tab = 'cloud'"
+          :class="{ active: s.onboardingTab === 'cloud' }"
+          :aria-selected="s.onboardingTab === 'cloud'"
+          @click="s.onboardingTab = 'cloud'"
         >
           <span>主力邮局</span>
           <i v-if="s.cfg.cloudMail" class="tab-ok-dot" aria-label="已连接" />
@@ -43,9 +47,9 @@ const connectedCount = computed(
           type="button"
           role="tab"
           class="seg-btn"
-          :class="{ active: tab === 'temp' }"
-          :aria-selected="tab === 'temp'"
-          @click="tab = 'temp'"
+          :class="{ active: s.onboardingTab === 'temp' }"
+          :aria-selected="s.onboardingTab === 'temp'"
+          @click="s.onboardingTab = 'temp'"
         >
           <span>临时邮箱</span>
           <i v-if="s.cfg.tempMail" class="tab-ok-dot" aria-label="已连接" />
@@ -53,8 +57,25 @@ const connectedCount = computed(
       </div>
 
       <Transition name="mail-swap" mode="out-in">
-        <ConnectionCard :key="tab" :source="tab" flat />
+        <ConnectionCard :key="s.onboardingTab" :source="s.onboardingTab" flat />
       </Transition>
+
+      <button
+        type="button"
+        class="salt-card guide-entry-row"
+        @click="openGuide('start')"
+      >
+        <span class="row" style="gap: 10px">
+          <Icon name="book" :size="16" class="guide-entry-icon" />
+          <span class="guide-entry-copy">
+            <strong>还没有自建域名邮局？</strong>
+            <small class="muted">
+              查看 3 分钟免费部署与上手指南（Cloudflare 零月费）
+            </small>
+          </span>
+        </span>
+        <Icon name="chevron-right" :size="15" class="muted" />
+      </button>
 
       <footer class="setup-footer">
         <small class="muted">
@@ -62,20 +83,26 @@ const connectedCount = computed(
         </small>
         <div class="row">
           <button
-            v-if="connectedCount === 1 && tab === 'cloud' && !s.cfg.tempMail"
+            v-if="
+              connectedCount === 1 &&
+              s.onboardingTab === 'cloud' &&
+              !s.cfg.tempMail
+            "
             type="button"
             class="ghost"
-            @click="tab = 'temp'"
+            @click="s.onboardingTab = 'temp'"
           >
             继续配置临时邮箱
           </button>
           <button
             v-else-if="
-              connectedCount === 1 && tab === 'temp' && !s.cfg.cloudMail
+              connectedCount === 1 &&
+              s.onboardingTab === 'temp' &&
+              !s.cfg.cloudMail
             "
             type="button"
             class="ghost"
-            @click="tab = 'cloud'"
+            @click="s.onboardingTab = 'cloud'"
           >
             继续配置主力邮局
           </button>

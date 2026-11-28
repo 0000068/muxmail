@@ -1,5 +1,6 @@
 use crate::{
     adapters::{cloud_mail, temp_mail, Source, UnifiedMail},
+    cache::{CachedInbox, MailCache},
     config::*,
     download,
     http::{normalize_https_origin, Http},
@@ -7,6 +8,7 @@ use crate::{
     notification::Notifier,
     sync::{SyncHandle, SyncStatus},
     tray,
+    updater::{self, UpdateInfo},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -115,12 +117,14 @@ pub fn disconnect_cloud_mail(
     store: State<'_, Store>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
 ) -> Reply<()> {
     store.update(|s| {
         s.cloud_mail = None;
         s.cloud_epoch += 1;
         Ok(())
     })?;
+    cache.prune_source(Source::Cloud);
     notifier.clear(&app);
     sync.wake();
     Ok(())
@@ -168,12 +172,14 @@ pub fn disconnect_temp_mail(
     store: State<'_, Store>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
 ) -> Reply<()> {
     store.update(|s| {
         s.temp_mail = None;
         s.temp_epoch += 1;
         Ok(())
     })?;
+    cache.prune_source(Source::Temp);
     notifier.clear(&app);
     sync.wake();
     Ok(())
@@ -185,6 +191,7 @@ pub fn clear_all_local_data(
     store: State<'_, Store>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
 ) -> Reply<()> {
     let _ = app.autolaunch().disable();
     store.update(|s| {
@@ -195,6 +202,7 @@ pub fn clear_all_local_data(
         };
         Ok(())
     })?;
+    let _ = cache.clear();
     tray::set_dnd_checked(&app, false);
     crate::apply_global_shortcut(&app, true, &sync, false);
     let _ = app.emit("app:dnd", false);
@@ -209,6 +217,7 @@ pub async fn fetch_unified_inbox(
     store: State<'_, Store>,
     http: State<'_, Http>,
     notifier: State<'_, Notifier>,
+    cache: State<'_, MailCache>,
     cloud_account_id: Option<i64>,
     cloud_type: Option<u8>,
     cloud_cursor_id: Option<i64>,
@@ -228,7 +237,40 @@ pub async fn fetch_unified_inbox(
     )
     .await?;
     notifier.seed(&app, &out.mails, is_primary_inbox);
+    if is_primary_inbox && cloud_account_id.is_none() {
+        let cfg = store.read();
+        let cloud_failed = out.errors.iter().any(|e| e.source == Source::Cloud);
+        let temp_failed = out.errors.iter().any(|e| e.source == Source::Temp);
+        cache.replace_primary(
+            &out.mails,
+            &out.cloud_accounts,
+            cloud_failed,
+            temp_failed,
+            cfg.cloud_mail.is_some(),
+            cfg.temp_mail.is_some(),
+        );
+    }
     Ok(out)
+}
+
+#[tauri::command]
+pub fn get_cached_inbox(cache: State<'_, MailCache>) -> CachedInbox {
+    cache.snapshot()
+}
+
+#[tauri::command]
+pub fn clear_mail_cache(cache: State<'_, MailCache>) -> Reply<()> {
+    cache.clear()
+}
+
+#[tauri::command]
+pub async fn check_for_update() -> Reply<UpdateInfo> {
+    updater::check().await
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(app: AppHandle) -> Reply<()> {
+    updater::download_and_install(&app).await
 }
 
 fn temp(c: &AppConfig) -> Reply<&Temp> {
@@ -300,6 +342,7 @@ pub async fn delete_temp_mailbox(
     store: State<'_, Store>,
     http: State<'_, Http>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
     address: String,
 ) -> Reply<()> {
     let c = store.read();
@@ -317,6 +360,7 @@ pub async fn delete_temp_mailbox(
             .retain(|b| b.info.address != address || &b.jwt != jwt);
         Ok(())
     })?;
+    cache.prune_temp_address(&address);
     sync.wake();
     Ok(())
 }
@@ -364,22 +408,28 @@ async fn change(
 pub async fn mark_mail_read(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    cache: State<'_, MailCache>,
     source: Source,
     mail_id: i64,
     temp_address: Option<String>,
 ) -> Reply<()> {
-    change(&store, &http, source, mail_id, temp_address, false).await
+    change(&store, &http, source, mail_id, temp_address.clone(), false).await?;
+    cache.mark_read(source, mail_id, temp_address.as_deref());
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn delete_mail(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    cache: State<'_, MailCache>,
     source: Source,
     mail_id: i64,
     temp_address: Option<String>,
 ) -> Reply<()> {
-    change(&store, &http, source, mail_id, temp_address, true).await
+    change(&store, &http, source, mail_id, temp_address.clone(), true).await?;
+    cache.remove_mail(source, mail_id, temp_address.as_deref());
+    Ok(())
 }
 
 #[tauri::command]

@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { action, s, toggleDnd, toggleQuickTheme } from "../stores/app";
+import AppLogo from "./AppLogo.vue";
 import Icon from "./Icon.vue";
 
 const win = isTauri() ? getCurrentWindow() : null;
@@ -35,15 +36,17 @@ const hasError = computed(
 const status = computed(() =>
   s.syncStatus.cloudMode === "auth_expired"
     ? "凭证过期"
-    : s.errors.length
-      ? "连接异常"
-      : s.cfg.cloudMail && s.cfg.tempMail
-        ? "双邮局"
-        : s.cfg.cloudMail
-          ? s.cfg.cloudMail.label || "主力邮局"
-          : s.cfg.tempMail
-            ? s.cfg.tempMail.label || "临时邮箱"
-            : "未连接",
+    : s.usingCache
+      ? "离线缓存"
+      : s.errors.length
+        ? "连接异常"
+        : s.cfg.cloudMail && s.cfg.tempMail
+          ? "双邮局"
+          : s.cfg.cloudMail
+            ? s.cfg.cloudMail.label || "主力邮局"
+            : s.cfg.tempMail
+              ? s.cfg.tempMail.label || "临时邮箱"
+              : "未连接",
 );
 
 const statusTooltip = computed(() => {
@@ -76,6 +79,7 @@ const statusTooltip = computed(() => {
       <Icon name="menu" :size="15" />
     </button>
     <div class="titlebar-brand" data-tauri-drag-region>
+      <AppLogo :size="18" />
       <strong>MuxMail</strong>
     </div>
     <button

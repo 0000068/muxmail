@@ -1,4 +1,5 @@
 mod adapters;
+mod cache;
 mod commands;
 mod config;
 mod download;
@@ -7,6 +8,7 @@ mod inbox;
 mod notification;
 mod sync;
 mod tray;
+mod updater;
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::MacosLauncher;
@@ -102,9 +104,11 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            let store = config::Store::open(app.path().app_config_dir()?)?;
+            let config_dir = app.path().app_config_dir()?;
+            let store = config::Store::open(config_dir.clone())?;
             let prefs = store.read().prefs;
             app.manage(store);
+            app.manage(cache::MailCache::open(config_dir));
             app.manage(http::Http::new()?);
             app.manage(notification::Notifier::default());
 
@@ -144,6 +148,10 @@ pub fn run() {
             commands::send_cloud_email,
             commands::get_sync_status,
             commands::toggle_dnd,
+            commands::get_cached_inbox,
+            commands::clear_mail_cache,
+            commands::check_for_update,
+            commands::download_and_install_update,
             commands::download_cloud_attachment,
             commands::open_external_url,
             commands::copy_text,

@@ -247,6 +247,16 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       aria-label="邮件列表"
       :aria-busy="s.loading"
     >
+      <div v-if="s.usingCache" class="cache-banner">
+        <span class="row" style="gap: 6px">
+          <Icon name="cloud-off" :size="13" />
+          <span>离线模式 · 显示本地缓存邮件</span>
+        </span>
+        <button type="button" :disabled="s.loading" @click="refresh()">
+          重试
+        </button>
+      </div>
+
       <div
         v-for="{ row: e, key } in errorRows"
         :key="key"

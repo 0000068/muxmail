@@ -14,12 +14,12 @@ for (const m of commands.matchAll(
 )) {
   const keys = [...m[2].matchAll(/(?:^|,)\s*(\w+)\s*:/g)]
     .map((x) => x[1])
-    .filter((k) => !["app", "store", "http", "notifier", "sync"].includes(k))
+    .filter((k) => !["app", "store", "http", "notifier", "sync", "cache"].includes(k))
     .map((k) => k.replace(/_(.)/g, (_, c) => c.toUpperCase()))
     .sort();
   declarations.set(m[1], keys);
 }
-assert.equal(declarations.size, 21);
+assert.equal(declarations.size, 25);
 const names = [...declarations.keys()].sort();
 assert.deepEqual(
   [...read("src-tauri/build.rs").matchAll(/"(\w+)"/g)].map((m) => m[1]).sort(),

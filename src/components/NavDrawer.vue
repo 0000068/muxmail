@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
+  APP_VERSION,
   action,
   copy,
   copyJwt,
@@ -9,10 +10,12 @@ import {
   makeBox,
   open,
   openCompose,
+  openGuide,
   prefs,
   s,
 } from "../stores/app";
 import type { Theme } from "../types/mail";
+import AppLogo from "./AppLogo.vue";
 import Icon, { type IconName } from "./Icon.vue";
 
 const themes: [Theme, string, IconName][] = [
@@ -37,11 +40,14 @@ function openSettings() {
   <div class="scrim" @click.self="s.drawer = false">
     <aside class="drawer scroll" aria-label="导航抽屉">
       <div class="drawer-head">
-        <div>
-          <strong style="font-size: 16px; letter-spacing: -0.02em">MuxMail</strong>
-          <small class="muted" style="display: block; margin-top: 1px">
-            v0.3 · 纯本地开源
-          </small>
+        <div class="row" style="gap: 10px">
+          <AppLogo :size="30" />
+          <div>
+            <strong style="font-size: 16px; letter-spacing: -0.02em">MuxMail</strong>
+            <small class="muted" style="display: block; margin-top: 1px">
+              v{{ APP_VERSION }} · 纯本地开源
+            </small>
+          </div>
         </div>
         <button
           type="button"
@@ -244,11 +250,22 @@ function openSettings() {
           <button
             type="button"
             class="drawer-list-btn"
+            @click="openGuide('start')"
+          >
+            <span class="row">
+              <Icon name="book" :size="15" />
+              <span>使用与自建邮局指南</span>
+            </span>
+            <Icon name="chevron-right" :size="14" />
+          </button>
+          <button
+            type="button"
+            class="drawer-list-btn"
             @click="openSettings"
           >
             <span class="row">
               <Icon name="settings" :size="15" />
-              <span>应用设置</span>
+              <span>应用设置与更新</span>
             </span>
             <Icon name="chevron-right" :size="14" />
           </button>

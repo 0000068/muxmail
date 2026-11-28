@@ -11,7 +11,7 @@ pub enum Source {
     Temp,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub filename: String,
@@ -20,7 +20,7 @@ pub struct Attachment {
     pub mime_type: String,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedMail {
     pub source: Source,

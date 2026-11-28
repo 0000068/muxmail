@@ -1,5 +1,11 @@
 <script setup lang="ts">
-defineProps<{ modelValue: boolean; disabled?: boolean; label?: string }>();
+// Authentic Moriafly/SaltUI Switcher (Switcher.kt):
+// 46x26 pill track where an unchecked hollow ring morphs into a vertical bar when checked.
+defineProps<{
+  modelValue: boolean;
+  label?: string;
+  disabled?: boolean;
+}>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
 </script>
 <template>
@@ -13,6 +19,8 @@ const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
     :disabled="disabled"
     @click="emit('update:modelValue', !modelValue)"
   >
-    <span class="salt-switch-thumb" />
+    <span class="salt-switch-track" aria-hidden="true">
+      <span class="salt-switch-glyph" />
+    </span>
   </button>
 </template>

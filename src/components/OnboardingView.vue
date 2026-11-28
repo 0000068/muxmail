@@ -56,9 +56,9 @@ const connectedCount = computed(
         </button>
       </div>
 
-      <Transition name="mail-swap" mode="out-in">
-        <ConnectionCard :key="s.onboardingTab" :source="s.onboardingTab" flat />
-      </Transition>
+      <div :key="s.onboardingTab" class="mail-enter">
+        <ConnectionCard :source="s.onboardingTab" flat />
+      </div>
 
       <button
         type="button"

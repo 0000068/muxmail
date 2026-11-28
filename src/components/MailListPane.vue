@@ -39,6 +39,19 @@ const options: [Filter, string][] = [
 const searchBox = ref<HTMLInputElement>();
 const listRef = ref<HTMLElement>();
 const footerRef = ref<HTMLElement>();
+const copiedCodeKey = ref("");
+let codeTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function copyRowCode(m: (typeof visible.value)[number]) {
+  const c = codeOf(m);
+  if (!c) return;
+  await copy(c);
+  copiedCodeKey.value = keyOf(m);
+  clearTimeout(codeTimer);
+  codeTimer = setTimeout(() => {
+    copiedCodeKey.value = "";
+  }, 1500);
+}
 
 const activeFilterIdx = computed(() =>
   Math.max(
@@ -157,7 +170,16 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         >
           <Icon name="close" :size="13" />
         </button>
-        <kbd v-else class="kbd-hint">Ctrl K</kbd>
+        <button
+          type="button"
+          class="unread-filter-btn"
+          :class="{ active: s.unreadOnly }"
+          :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
+          :aria-pressed="s.unreadOnly"
+          @click="s.unreadOnly = !s.unreadOnly"
+        >
+          未读
+        </button>
       </div>
 
       <div
@@ -308,9 +330,20 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           <span class="mail-mid">
             <span class="mail-subject">{{ m.subject || "无主题" }}</span>
             <span class="mail-indicators">
-              <span v-if="codeOf(m)" class="otp-tag" title="包含验证码">
-                <Icon name="key" :size="11" />
-              </span>
+              <button
+                v-if="codeOf(m)"
+                type="button"
+                class="otp-chip-inline mono"
+                :class="{ copied: copiedCodeKey === keyOf(m) }"
+                title="点击一键复制验证码"
+                @click.stop="copyRowCode(m)"
+              >
+                <Icon
+                  :name="copiedCodeKey === keyOf(m) ? 'check' : 'key'"
+                  :size="10"
+                />
+                <span>{{ copiedCodeKey === keyOf(m) ? "已复制" : codeOf(m) }}</span>
+              </button>
               <i v-if="m.unread" class="unread-dot" />
             </span>
           </span>
@@ -350,8 +383,26 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       <div v-if="!visible.length && !s.loading" class="list-empty">
         <Icon name="inbox" :size="24" />
         <span>
-          {{ s.search ? "没有匹配的邮件" : "暂无邮件" }}
+          {{
+            s.unreadOnly
+              ? "没有未读邮件"
+              : s.search
+                ? "没有匹配的邮件"
+                : "暂无邮件"
+          }}
         </span>
+        <button
+          v-if="s.unreadOnly || s.search"
+          type="button"
+          class="tonal"
+          style="height: 28px; font-size: 12px"
+          @click="
+            s.unreadOnly = false;
+            s.search = '';
+          "
+        >
+          清除筛选
+        </button>
       </div>
 
       <button
@@ -366,7 +417,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
     </div>
 
     <footer ref="footerRef" class="glass-bar list-footer">
-      <div class="split-btn">
+      <div v-if="s.cfg.tempMail" class="split-btn">
         <button
           type="button"
           class="primary split-btn-main"
@@ -381,7 +432,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           class="primary split-btn-caret"
           aria-label="更多临时邮箱操作"
           :aria-expanded="s.menu"
-          @click="s.cfg.tempMail ? (s.menu = !s.menu) : (s.settings = true)"
+          @click="s.menu = !s.menu"
         >
           <Icon
             name="chevron-down"
@@ -393,10 +444,20 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           />
         </button>
       </div>
+      <button
+        v-else-if="s.cfg.cloudMail"
+        type="button"
+        class="primary"
+        style="height: 34px; padding: 0 15px"
+        @click="openCompose()"
+      >
+        <Icon name="edit" :size="14" />
+        <span>撰写新邮件</span>
+      </button>
 
       <div class="list-footer-tools">
         <button
-          v-if="s.cfg.cloudMail"
+          v-if="s.cfg.cloudMail && s.cfg.tempMail"
           type="button"
           class="refresh-btn"
           title="撰写新邮件 (Ctrl+N)"

@@ -20,9 +20,21 @@ const secret = ref(""),
   ok = ref(false);
 const locked = computed(() => !!current() && !p.edit);
 
+function normalizeInputUrl(raw: string): string {
+  const clean = raw.trim().replace(/\/+$/, "");
+  if (!clean) return "";
+  if (/^https?:\/\//i.test(clean) || clean.includes("://")) return clean;
+  return `https://${clean}`;
+}
+
+function onUrlBlur() {
+  const normalized = normalizeInputUrl(url.value);
+  if (normalized) url.value = normalized;
+}
+
 function parsedOrigin(value: string): string | null {
   try {
-    return new URL(value).origin;
+    return new URL(normalizeInputUrl(value)).origin;
   } catch {
     return null;
   }
@@ -33,6 +45,7 @@ async function connect() {
     message.value = "请在 MuxMail 桌面应用中连接邮局。";
     return;
   }
+  url.value = normalizeInputUrl(url.value);
   const origin = parsedOrigin(url.value);
   if (
     !cloud &&
@@ -119,8 +132,11 @@ function disconnect() {
           inputmode="url"
           required
           :placeholder="
-            cloud ? 'https://mail.example.com' : 'https://temp.example.com'
+            cloud
+              ? 'mail.example.com（自动补全 https://）'
+              : 'temp.example.com（自动补全 https://）'
           "
+          @blur="onUrlBlur"
         />
       </label>
 

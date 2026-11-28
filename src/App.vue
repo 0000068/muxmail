@@ -36,6 +36,7 @@ import SetupGuideModal from "./components/SetupGuideModal.vue";
 import Icon from "./components/Icon.vue";
 
 const list = ref<InstanceType<typeof MailListPane>>();
+const reader = ref<InstanceType<typeof MailReaderPane>>();
 const system = matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
@@ -126,6 +127,12 @@ function keys(e: KeyboardEvent) {
   } else if (e.key === "m" && selected.value?.unread) {
     e.preventDefault();
     void mark(selected.value);
+  } else if (e.key.toLowerCase() === "r" && selected.value?.source === "cloud") {
+    e.preventDefault();
+    reader.value?.focusQuickReply();
+  } else if (e.key.toLowerCase() === "u") {
+    e.preventDefault();
+    s.unreadOnly = !s.unreadOnly;
   }
 }
 
@@ -189,7 +196,7 @@ onBeforeUnmount(() => {
     />
     <main v-else-if="s.ready" key="workspace" class="workspace">
       <MailListPane ref="list" />
-      <MailReaderPane @shortcut="keys" />
+      <MailReaderPane ref="reader" @shortcut="keys" />
     </main>
   </Transition>
   <Transition name="drawer"><NavDrawer v-if="s.drawer" /></Transition>

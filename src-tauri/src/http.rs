@@ -5,8 +5,20 @@ use std::time::Duration;
 use url::Url;
 
 pub fn normalize_https_origin(raw: &str) -> Result<Url, String> {
-    let raw = raw.trim().trim_end_matches('/');
-    let u = Url::parse(raw).map_err(|_| "请输入完整的 HTTPS 实例地址")?;
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("请输入邮局实例域名或 HTTPS 地址".into());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") {
+        return Err("出于安全考虑，仅支持 HTTPS 加密实例地址".into());
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let u = Url::parse(&candidate).map_err(|_| "请输入有效的邮局域名（例如 mail.example.com）")?;
     if u.scheme() != "https"
         || !u.has_host()
         || !u.username().is_empty()
@@ -14,12 +26,12 @@ pub fn normalize_https_origin(raw: &str) -> Result<Url, String> {
         || u.path() != "/"
         || u.query().is_some()
         || u.fragment().is_some()
-        || raw.contains(['\\', '@'])
-        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
-        || !raw.to_ascii_lowercase().starts_with("https://")
-        || raw[8..].contains('/')
+        || candidate.contains(['\\', '@'])
+        || candidate.chars().any(|c| c.is_control() || c.is_whitespace())
+        || !candidate.to_ascii_lowercase().starts_with("https://")
+        || candidate[8..].contains('/')
     {
-        return Err("实例地址只能包含 HTTPS 协议、主机和可选端口".into());
+        return Err("实例地址只能包含域名和可选端口（例如 https://mail.example.com）".into());
     }
     Ok(u)
 }

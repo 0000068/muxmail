@@ -87,9 +87,9 @@ button {
   gap: 6px;
   cursor: pointer;
   border: 0;
-  border-radius: var(--salt-radius-btn);
-  padding: 6px 12px;
-  background: var(--salt-sub-bg-hover);
+  border-radius: var(--salt-radius-pill);
+  padding: 6px 13px;
+  background: var(--salt-subtle-btn);
   color: var(--salt-text);
   line-height: 1.25;
   font-weight: 500;
@@ -98,16 +98,17 @@ button {
     background 0.14s ease,
     color 0.14s ease,
     box-shadow 0.14s ease,
-    transform 0.1s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.14s ease;
 }
 
 button:hover:not(:disabled) {
-  background: var(--salt-well);
+  background: var(--salt-subtle-btn-hover);
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.972);
+  opacity: 0.88;
 }
 
 button:disabled,
@@ -235,58 +236,83 @@ fieldset {
   min-width: 0;
 }
 
-/* SaltUI Switcher */
+/* Authentic Moriafly/SaltUI Switcher (Switcher.kt):
+   46x26 pill where hollow ring (OFF) morphs into vertical bar (ON) */
 .salt-switch {
   position: relative;
-  width: 42px;
-  height: 24px;
+  width: 46px;
+  height: 26px;
   padding: 0;
   flex: none;
   border-radius: var(--salt-radius-pill);
-  background: var(--salt-well);
-  box-shadow: inset 0 0 0 1px var(--salt-stroke-strong);
-  transition: background 0.22s ease, box-shadow 0.22s ease;
+  background: transparent;
+  overflow: hidden;
+  transition: transform 0.14s ease;
 }
 
 .salt-switch:hover:not(:disabled) {
-  background: var(--salt-well-hover);
-}
-
-.salt-switch.on {
-  background: var(--salt-highlight);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-}
-
-.salt-switch.on:hover:not(:disabled) {
-  background: var(--salt-highlight-hover);
-}
-
-.salt-switch-thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
-  transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1), width 0.14s ease;
-}
-
-.salt-switch.on .salt-switch-thumb {
-  transform: translateX(18px);
+  background: transparent;
 }
 
 .salt-switch:active:not(:disabled) {
-  transform: none;
+  transform: scale(0.95);
+  opacity: 1;
 }
 
-.salt-switch:active:not(:disabled) .salt-switch-thumb {
-  width: 22px;
+.salt-switch-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--salt-radius-pill);
+  background: rgba(30, 23, 21, 0.2);
+  transition: background 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.salt-switch.on:active:not(:disabled) .salt-switch-thumb {
-  transform: translateX(14px);
+[data-theme="dark"] .salt-switch-track {
+  background: rgba(225, 230, 235, 0.16);
+}
+
+.salt-switch:hover:not(:disabled) .salt-switch-track {
+  background: rgba(30, 23, 21, 0.26);
+}
+
+[data-theme="dark"] .salt-switch:hover:not(:disabled) .salt-switch-track {
+  background: rgba(225, 230, 235, 0.22);
+}
+
+.salt-switch.on .salt-switch-track {
+  background: var(--salt-highlight);
+}
+
+.salt-switch.on:hover:not(:disabled) .salt-switch-track {
+  background: var(--salt-highlight-hover);
+}
+
+.salt-switch-glyph {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  width: 14px;
+  height: 14px;
+  border-radius: 99px;
+  border: 3.4px solid #ffffff;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  transition:
+    left 0.22s cubic-bezier(0.32, 0.96, 0.44, 1),
+    width 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    height 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-width 0.24s ease,
+    background 0.2s ease;
+}
+
+.salt-switch.on .salt-switch-glyph {
+  left: 33px;
+  width: 4.5px;
+  height: 13px;
+  border-width: 0;
+  background: #ffffff;
 }
 
 /* SaltUI Custom Select */
@@ -344,6 +370,7 @@ fieldset {
   padding: 5px;
   border-radius: var(--salt-radius-card);
   background: var(--salt-popup);
+  backdrop-filter: blur(22px) saturate(1.25);
   box-shadow: var(--salt-shadow-pop);
   z-index: 25;
   display: flex;
@@ -963,7 +990,7 @@ fieldset {
   left: 3px;
   width: calc((100% - 6px) / var(--seg-count, 3));
   border-radius: 7px;
-  background: var(--salt-popup);
+  background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-thumb);
   transform: translateX(calc(var(--seg-idx, 0) * 100%));
   transition: transform 0.24s cubic-bezier(0.32, 0.96, 0.44, 1);
@@ -1038,7 +1065,7 @@ fieldset {
   left: 2px;
   width: calc((100% - 4px) / var(--seg-count, 2));
   border-radius: 6px;
-  background: var(--salt-popup);
+  background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-thumb);
   transform: translateX(calc(var(--seg-idx, 0) * 100%));
   transition: transform 0.22s cubic-bezier(0.32, 0.96, 0.44, 1);
@@ -1448,13 +1475,13 @@ fieldset {
 .split-btn {
   display: inline-flex;
   align-items: stretch;
-  border-radius: 8px;
+  border-radius: var(--salt-radius-pill);
   overflow: hidden;
 }
 
 .split-btn-main {
   height: 34px;
-  padding: 0 13px;
+  padding: 0 13px 0 15px;
   border-radius: 0;
   box-shadow: none;
   font-size: 13px;
@@ -1463,7 +1490,7 @@ fieldset {
 .split-btn-caret {
   width: 30px;
   height: 34px;
-  padding: 0;
+  padding: 0 2px 0 0;
   border-radius: 0;
   box-shadow: none;
   border-left: 1px solid rgba(255, 255, 255, 0.22);
@@ -1473,14 +1500,14 @@ fieldset {
   width: 34px;
   height: 34px;
   padding: 0;
-  border-radius: 9px;
-  background: var(--salt-input);
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-subtle-btn);
   box-shadow: inset 0 0 0 1px var(--salt-stroke);
   color: var(--salt-sub-text);
 }
 
 .refresh-btn:hover:not(:disabled) {
-  background: var(--salt-well);
+  background: var(--salt-subtle-btn-hover);
   color: var(--salt-text);
 }
 
@@ -1502,6 +1529,7 @@ fieldset {
   padding: 5px;
   border-radius: var(--salt-radius-card);
   background: var(--salt-popup);
+  backdrop-filter: blur(22px) saturate(1.25);
   box-shadow: var(--salt-shadow-pop);
   display: flex;
   flex-direction: column;
@@ -1633,10 +1661,10 @@ fieldset {
 }
 
 .reader-actions button {
-  height: 28px;
-  padding: 0 10px;
+  height: 29px;
+  padding: 0 11px;
   font-size: 12px;
-  border-radius: 7px;
+  border-radius: var(--salt-radius-pill);
 }
 
 .reader-subject {
@@ -2384,6 +2412,76 @@ fieldset {
   color: var(--salt-sub-text);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* v1.1 UX: unread pill, 1-click inline row OTP copy, sender copy */
+.unread-filter-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--salt-radius-pill);
+  background: transparent;
+  color: var(--salt-sub-text);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.unread-filter-btn:hover {
+  background: var(--salt-subtle-btn);
+  color: var(--salt-text);
+}
+
+.unread-filter-btn.active {
+  background: var(--salt-highlight);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.otp-chip-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-highlight-soft);
+  color: var(--salt-highlight-text);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.otp-chip-inline:hover {
+  background: var(--salt-highlight);
+  color: #ffffff;
+}
+
+.otp-chip-inline.copied {
+  background: var(--salt-success-soft);
+  color: var(--salt-success);
+}
+
+.sender-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--salt-radius-pill);
+  background: transparent;
+  color: var(--salt-sub-text);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.sender-copy-btn:hover {
+  background: var(--salt-subtle-btn);
+  color: var(--salt-text);
+}
+
+.sender-copy-btn.copied {
+  background: var(--salt-success-soft);
+  color: var(--salt-success);
 }
 
 @media (max-width: 640px) {

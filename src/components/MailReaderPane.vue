@@ -44,10 +44,19 @@ const attachments = computed(() =>
 );
 
 const forceLightPaper = ref(false);
-const copiedField = ref<"" | "code" | "recipient" | "tempAddr" | "jwt">("");
+const copiedField = ref<"" | "code" | "sender" | "recipient" | "tempAddr" | "jwt">("");
 const quickText = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+function focusQuickReply() {
+  if (!m.value || m.value.source !== "cloud") return;
+  void nextTick(() => {
+    quickInput.value?.focus();
+  });
+}
+
+defineExpose({ focusQuickReply });
 
 const replyAccount = computed(() => {
   const mail = m.value;
@@ -96,12 +105,17 @@ watch(
   },
 );
 
-function flashCopied(field: "code" | "recipient" | "tempAddr" | "jwt") {
+function flashCopied(field: "code" | "sender" | "recipient" | "tempAddr" | "jwt") {
   copiedField.value = field;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
     copiedField.value = "";
   }, 1600);
+}
+
+async function copySender(addr: string) {
+  await copy(addr);
+  flashCopied("sender");
 }
 
 async function copyCode() {
@@ -241,6 +255,16 @@ function onQuickKeydown(e: KeyboardEvent) {
               </div>
               <div class="reader-actions">
                 <button
+                  v-if="m.source === 'cloud'"
+                  type="button"
+                  class="tonal"
+                  title="快速回复 (R)"
+                  @click="focusQuickReply"
+                >
+                  <Icon name="send" :size="13" />
+                  <span>回复</span>
+                </button>
+                <button
                   v-if="s.resolvedTheme === 'dark' && m.html"
                   type="button"
                   class="ghost"
@@ -257,11 +281,11 @@ function onQuickKeydown(e: KeyboardEvent) {
                 <button
                   v-if="m.unread"
                   type="button"
-                  class="tonal"
+                  class="ghost"
                   @click="mark(m)"
                 >
                   <Icon name="check" :size="14" />
-                  <span>标记已读</span>
+                  <span>已读</span>
                 </button>
                 <button
                   type="button"
@@ -286,12 +310,20 @@ function onQuickKeydown(e: KeyboardEvent) {
               <div class="reader-sender-meta">
                 <div class="reader-sender-line">
                   <b>{{ sender(m) }}</b>
-                  <span
+                  <button
                     v-if="m.senderAddress && m.senderAddress !== sender(m)"
-                    class="muted"
+                    type="button"
+                    class="sender-copy-btn"
+                    :class="{ copied: copiedField === 'sender' }"
+                    title="点击复制发件人地址"
+                    @click="copySender(m.senderAddress)"
                   >
-                    &lt;{{ m.senderAddress }}&gt;
-                  </span>
+                    <span>&lt;{{ m.senderAddress }}&gt;</span>
+                    <Icon
+                      :name="copiedField === 'sender' ? 'check' : 'copy'"
+                      :size="11"
+                    />
+                  </button>
                 </div>
                 <button
                   v-if="m.recipient"

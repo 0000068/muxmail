@@ -18,7 +18,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.1.0";
 
 const defaults: PublicConfig = {
   theme: "system",
@@ -61,6 +61,7 @@ export const s = reactive({
   kind: 0,
   search: "",
   serverSearch: "",
+  unreadOnly: false,
   selected: "",
   cursor: 0,
   more: false,
@@ -393,6 +394,7 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
 
 export const visible = computed(() =>
   s.mails.filter((m) => {
+    if (s.unreadOnly && !m.unread) return false;
     if (s.filter !== "all" && s.filter !== m.source) return false;
     if (s.filter === "temp" && s.address && s.address !== m.tempAddress)
       return false;
@@ -413,6 +415,28 @@ export const visible = computed(() =>
 
 export const selected = computed(() =>
   visible.value.find((m) => keyOf(m) === s.selected),
+);
+
+let autoReadTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => selected.value,
+  (mail) => {
+    clearTimeout(autoReadTimer);
+    if (!mail || !mail.unread || !isTauri()) return;
+    const targetKey = keyOf(mail);
+    autoReadTimer = setTimeout(() => {
+      if (s.selected !== targetKey || !mail.unread) return;
+      void api
+        .read(mail.source, mail.id, mail.tempAddress)
+        .then(() => {
+          mail.unread = false;
+          if (mail.source === "temp") localRead.add(targetKey);
+        })
+        .catch(() => {
+          // Silent on auto-read; user can still click manual mark-read.
+        });
+    }, 900);
+  },
 );
 
 export const unreadCounts = computed(() => {
@@ -665,10 +689,15 @@ export function mark(m: UnifiedMail) {
 
 export function remove(m: UnifiedMail) {
   ask(`删除「${m.subject || "无主题"}」？此操作不可撤销。`, async () => {
+    const targetKey = keyOf(m);
+    const list = visible.value;
+    const idx = list.findIndex((row) => keyOf(row) === targetKey);
+    const nextRow = list[idx + 1] ?? list[idx - 1] ?? null;
     await api.delete(m.source, m.id, m.tempAddress);
-    searchSeed = searchSeed.filter((row) => keyOf(row) !== keyOf(m));
-    s.selected = "";
-    await refresh();
+    searchSeed = searchSeed.filter((row) => keyOf(row) !== targetKey);
+    s.mails = s.mails.filter((row) => keyOf(row) !== targetKey);
+    s.selected = nextRow ? keyOf(nextRow) : "";
     notify("邮件已删除");
+    void refresh();
   });
 }

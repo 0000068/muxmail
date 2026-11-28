@@ -19,6 +19,7 @@ import {
   filter,
   makeBox,
   mark,
+  openCompose,
   prefs,
   refresh,
   remove,
@@ -383,16 +384,28 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         </button>
       </div>
 
-      <button
-        type="button"
-        class="refresh-btn"
-        title="刷新 (Ctrl+R)"
-        aria-label="刷新邮件"
-        :disabled="s.loading"
-        @click="refresh()"
-      >
-        <Icon name="refresh" :size="15" :class="{ spin: s.loading }" />
-      </button>
+      <div class="list-footer-tools">
+        <button
+          v-if="s.cfg.cloudMail"
+          type="button"
+          class="refresh-btn"
+          title="撰写新邮件 (Ctrl+N)"
+          aria-label="撰写新邮件"
+          @click="openCompose()"
+        >
+          <Icon name="edit" :size="15" />
+        </button>
+        <button
+          type="button"
+          class="refresh-btn"
+          title="刷新 (Ctrl+R)"
+          aria-label="刷新邮件"
+          :disabled="s.loading"
+          @click="refresh()"
+        >
+          <Icon name="refresh" :size="15" :class="{ spin: s.loading }" />
+        </button>
+      </div>
 
       <Transition name="pop">
         <div v-if="s.menu" class="pop-menu">

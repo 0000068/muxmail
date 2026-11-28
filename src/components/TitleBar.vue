@@ -2,7 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { action, s, toggleQuickTheme } from "../stores/app";
+import { action, s, toggleDnd, toggleQuickTheme } from "../stores/app";
 import Icon from "./Icon.vue";
 
 const win = isTauri() ? getCurrentWindow() : null;
@@ -28,17 +28,42 @@ onBeforeUnmount(() => {
   stop?.();
 });
 
-const status = computed(() =>
-  s.errors.length
-    ? "连接异常"
-    : s.cfg.cloudMail && s.cfg.tempMail
-      ? "双邮局"
-      : s.cfg.cloudMail
-        ? s.cfg.cloudMail.label || "主力邮局"
-        : s.cfg.tempMail
-          ? s.cfg.tempMail.label || "临时邮箱"
-          : "未连接",
+const hasError = computed(
+  () => s.errors.length > 0 || s.syncStatus.cloudMode === "auth_expired",
 );
+
+const status = computed(() =>
+  s.syncStatus.cloudMode === "auth_expired"
+    ? "凭证过期"
+    : s.errors.length
+      ? "连接异常"
+      : s.cfg.cloudMail && s.cfg.tempMail
+        ? "双邮局"
+        : s.cfg.cloudMail
+          ? s.cfg.cloudMail.label || "主力邮局"
+          : s.cfg.tempMail
+            ? s.cfg.tempMail.label || "临时邮箱"
+            : "未连接",
+);
+
+const statusTooltip = computed(() => {
+  const parts: string[] = [];
+  if (s.cfg.cloudMail) {
+    parts.push(
+      s.syncStatus.cloudDetail ||
+        (s.syncStatus.cloudMode === "ws" ? "主力 WSS 实时推送" : "主力邮局已连接"),
+    );
+  }
+  if (s.cfg.tempMail) {
+    parts.push(
+      s.cfg.tempPollSeconds > 0
+        ? `临时 ${s.cfg.tempPollSeconds}s 轮询`
+        : "临时仅手动刷新",
+    );
+  }
+  if (s.cfg.dnd) parts.push("勿扰模式已开启");
+  return parts.length ? `${parts.join(" · ")}（点击打开设置）` : "连接与设置";
+});
 </script>
 <template>
   <header class="titlebar" data-tauri-drag-region>
@@ -55,19 +80,29 @@ const status = computed(() =>
     </div>
     <button
       class="titlebar-status"
-      title="连接与设置"
+      :title="statusTooltip"
       @click="s.settings = true"
     >
       <i
         class="status-dot"
         :class="{
-          online: !s.errors.length && !s.cfg.needsOnboarding,
-          error: s.errors.length > 0,
+          online: !hasError && !s.cfg.needsOnboarding,
+          error: hasError,
         }"
       />
       <span>{{ status }}</span>
     </button>
     <div class="titlebar-drag" data-tauri-drag-region />
+    <button
+      v-if="!s.onboarding"
+      class="titlebar-tool"
+      :class="{ active: s.cfg.dnd }"
+      :title="s.cfg.dnd ? '勿扰模式已开启（点击恢复通知）' : '开启勿扰模式'"
+      :aria-label="s.cfg.dnd ? '关闭勿扰模式' : '开启勿扰模式'"
+      @click="action(() => toggleDnd(!s.cfg.dnd))"
+    >
+      <Icon :name="s.cfg.dnd ? 'bell-off' : 'bell'" :size="14" />
+    </button>
     <button
       class="titlebar-tool"
       :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"

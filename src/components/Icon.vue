@@ -34,7 +34,11 @@ export type IconName =
   | "eye-off"
   | "arrow-right"
   | "check-circle"
-  | "sparkle";
+  | "sparkle"
+  | "edit"
+  | "bell"
+  | "bell-off"
+  | "expand";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -174,6 +178,23 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     </template>
     <template v-else-if="name === 'sparkle'">
       <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
+    </template>
+    <template v-else-if="name === 'edit'">
+      <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+      <path d="M18.5 3.5a2.12 2.12 0 0 1 3 3L12 16l-4 1 1-4 9.5-9.5Z" />
+    </template>
+    <template v-else-if="name === 'bell'">
+      <path d="M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5Z" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
+    </template>
+    <template v-else-if="name === 'bell-off'">
+      <path d="M3 3l18 18" />
+      <path d="M8.6 5.2A6 6 0 0 1 18 9c0 2.5.5 4.2 1 5.2" />
+      <path d="M6.2 8.2C6 8.5 6 8.7 6 9c0 5-2 6.5-2 6.5h11.5" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
+    </template>
+    <template v-else-if="name === 'expand'">
+      <path d="M15 4h5v5M20 4l-6.5 6.5M9 20H4v-5M4 20l6.5-6.5" />
     </template>
   </svg>
 </template>

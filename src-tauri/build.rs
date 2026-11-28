@@ -18,6 +18,9 @@ fn main() {
         "open_external_url",
         "copy_text",
         "hide_to_tray",
+        "send_cloud_email",
+        "get_sync_status",
+        "toggle_dnd",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build MuxMail resources and command permissions");

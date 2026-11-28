@@ -6,8 +6,11 @@ import type {
   InboxQuery,
   Preferences,
   PublicConfig,
+  SendEmailArgs,
   Source,
+  SyncStatus,
   TempMailbox,
+  UnifiedMail,
 } from "../types/mail";
 
 export const api = {
@@ -46,6 +49,10 @@ export const api = {
     invoke<void>("mark_mail_read", { source, mailId, tempAddress }),
   delete: (source: Source, mailId: number, tempAddress: string | null) =>
     invoke<void>("delete_mail", { source, mailId, tempAddress }),
+  sendCloudEmail: (args: SendEmailArgs) =>
+    invoke<UnifiedMail>("send_cloud_email", { ...args }),
+  syncStatus: () => invoke<SyncStatus>("get_sync_status"),
+  toggleDnd: (enabled: boolean) => invoke<boolean>("toggle_dnd", { enabled }),
   download: (key: string, filename: string) =>
     invoke<string>("download_cloud_attachment", { key, filename }),
   open: (url: string) => invoke<void>("open_external_url", { url }),

@@ -9,23 +9,24 @@ use tokio::task::JoinSet;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceError {
-    source: Source,
-    address: Option<String>,
-    message: String,
+    pub source: Source,
+    pub address: Option<String>,
+    pub message: String,
 }
+
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inbox {
-    mails: Vec<UnifiedMail>,
-    cloud_accounts: Vec<cloud_mail::Account>,
-    temp_mailboxes: Vec<BoxInfo>,
-    cloud_total: u64,
-    cloud_has_more: bool,
-    cloud_cursor_id: i64,
-    errors: Vec<ServiceError>,
+    pub mails: Vec<UnifiedMail>,
+    pub cloud_accounts: Vec<cloud_mail::Account>,
+    pub temp_mailboxes: Vec<BoxInfo>,
+    pub cloud_total: u64,
+    pub cloud_has_more: bool,
+    pub cloud_cursor_id: i64,
+    pub errors: Vec<ServiceError>,
 }
 
-async fn temp_pages(
+pub(crate) async fn temp_pages(
     http: &Http,
     site: &Temp,
 ) -> (Vec<UnifiedMail>, Vec<(String, String)>, Vec<ServiceError>) {

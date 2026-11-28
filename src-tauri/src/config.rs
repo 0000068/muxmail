@@ -6,6 +6,15 @@ use std::{
     sync::Mutex,
 };
 
+pub fn normalize_poll_seconds(seconds: u32) -> u32 {
+    match seconds {
+        0 => 0,
+        1..=20 => 15,
+        21..=45 => 30,
+        _ => 60,
+    }
+}
+
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -16,12 +25,16 @@ pub enum Theme {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub theme: Theme,
     pub close_to_tray: bool,
     pub block_remote_images: bool,
     pub list_pane_width: u32,
+    pub dnd: bool,
+    pub global_shortcut_enabled: bool,
+    pub autostart: bool,
+    pub temp_poll_seconds: u32,
 }
 
 impl Default for Preferences {
@@ -31,6 +44,10 @@ impl Default for Preferences {
             close_to_tray: true,
             block_remote_images: true,
             list_pane_width: 320,
+            dnd: false,
+            global_shortcut_enabled: true,
+            autostart: false,
+            temp_poll_seconds: 30,
         }
     }
 }
@@ -181,6 +198,7 @@ impl Store {
                 if raw["schemaVersion"] == 2 {
                     let mut cfg: AppConfig = serde_json::from_value(raw)?;
                     cfg.prefs.list_pane_width = cfg.prefs.list_pane_width.clamp(260, 460);
+                    cfg.prefs.temp_poll_seconds = normalize_poll_seconds(cfg.prefs.temp_poll_seconds);
                     cfg
                 } else if raw.get("schemaVersion").is_none() && raw.get("mail_url").is_some() {
                     let mut cfg = AppConfig::default();

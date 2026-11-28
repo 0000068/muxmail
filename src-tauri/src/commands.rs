@@ -1,12 +1,15 @@
 use crate::{
-    adapters::{cloud_mail, temp_mail, Source},
+    adapters::{cloud_mail, temp_mail, Source, UnifiedMail},
     config::*,
     download,
     http::{normalize_https_origin, Http},
     inbox::{self, Inbox},
+    notification::Notifier,
+    sync::{SyncHandle, SyncStatus},
     tray,
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
@@ -21,27 +24,62 @@ pub fn get_config_state(store: State<'_, Store>) -> PublicConfig {
 
 #[tauri::command]
 pub fn save_preferences(
+    app: AppHandle,
     store: State<'_, Store>,
+    sync: State<'_, SyncHandle>,
     theme: Theme,
     close_to_tray: bool,
     block_remote_images: bool,
     list_pane_width: u32,
+    dnd: bool,
+    global_shortcut_enabled: bool,
+    autostart: bool,
+    temp_poll_seconds: u32,
 ) -> Reply<()> {
+    let prev = store.read().prefs;
+    let poll = normalize_poll_seconds(temp_poll_seconds);
+
+    if autostart != prev.autostart {
+        let manager = app.autolaunch();
+        let res = if autostart {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        res.map_err(|_| "无法更新系统开机自启动设置".to_string())?;
+    }
+
     store.update(|c| {
         c.prefs = Preferences {
             theme,
             close_to_tray,
             block_remote_images,
             list_pane_width: list_pane_width.clamp(260, 460),
+            dnd,
+            global_shortcut_enabled,
+            autostart,
+            temp_poll_seconds: poll,
         };
         Ok(())
-    })
+    })?;
+
+    if global_shortcut_enabled != prev.global_shortcut_enabled {
+        crate::apply_global_shortcut(&app, global_shortcut_enabled, &sync, dnd);
+    }
+    tray::set_dnd_checked(&app, dnd);
+    let _ = app.emit("app:dnd", dnd);
+    sync.emit_status(&app, dnd);
+    if poll != prev.temp_poll_seconds {
+        sync.wake();
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn test_and_connect_cloud_mail(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
     url: String,
     label: String,
     email: String,
@@ -67,22 +105,32 @@ pub async fn test_and_connect_cloud_mail(
         s.cloud_epoch += 1;
         Ok(())
     })?;
+    sync.wake();
     Ok(accounts)
 }
 
 #[tauri::command]
-pub fn disconnect_cloud_mail(store: State<'_, Store>) -> Reply<()> {
+pub fn disconnect_cloud_mail(
+    app: AppHandle,
+    store: State<'_, Store>,
+    notifier: State<'_, Notifier>,
+    sync: State<'_, SyncHandle>,
+) -> Reply<()> {
     store.update(|s| {
         s.cloud_mail = None;
         s.cloud_epoch += 1;
         Ok(())
-    })
+    })?;
+    notifier.clear(&app);
+    sync.wake();
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn test_and_connect_temp_mail(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
     url: String,
     label: String,
     site_password: String,
@@ -110,20 +158,35 @@ pub async fn test_and_connect_temp_mail(
         s.temp_epoch += 1;
         Ok(())
     })?;
+    sync.wake();
     Ok(caps)
 }
 
 #[tauri::command]
-pub fn disconnect_temp_mail(store: State<'_, Store>) -> Reply<()> {
+pub fn disconnect_temp_mail(
+    app: AppHandle,
+    store: State<'_, Store>,
+    notifier: State<'_, Notifier>,
+    sync: State<'_, SyncHandle>,
+) -> Reply<()> {
     store.update(|s| {
         s.temp_mail = None;
         s.temp_epoch += 1;
         Ok(())
-    })
+    })?;
+    notifier.clear(&app);
+    sync.wake();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn clear_all_local_data(store: State<'_, Store>) -> Reply<()> {
+pub fn clear_all_local_data(
+    app: AppHandle,
+    store: State<'_, Store>,
+    notifier: State<'_, Notifier>,
+    sync: State<'_, SyncHandle>,
+) -> Reply<()> {
+    let _ = app.autolaunch().disable();
     store.update(|s| {
         *s = AppConfig {
             cloud_epoch: s.cloud_epoch + 1,
@@ -131,27 +194,41 @@ pub fn clear_all_local_data(store: State<'_, Store>) -> Reply<()> {
             ..Default::default()
         };
         Ok(())
-    })
+    })?;
+    tray::set_dnd_checked(&app, false);
+    crate::apply_global_shortcut(&app, true, &sync, false);
+    let _ = app.emit("app:dnd", false);
+    notifier.clear(&app);
+    sync.wake();
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn fetch_unified_inbox(
+    app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
+    notifier: State<'_, Notifier>,
     cloud_account_id: Option<i64>,
     cloud_type: Option<u8>,
     cloud_cursor_id: Option<i64>,
     search_text: Option<String>,
 ) -> Reply<Inbox> {
-    inbox::fetch(
+    let search = search_text.unwrap_or_default();
+    let is_primary_inbox = cloud_cursor_id.unwrap_or(0) == 0
+        && cloud_type.unwrap_or(0) == 0
+        && search.trim().is_empty();
+    let out = inbox::fetch(
         &store,
         &http,
         cloud_account_id,
         cloud_type.unwrap_or(0),
         cloud_cursor_id.unwrap_or(0),
-        search_text.unwrap_or_default(),
+        search,
     )
-    .await
+    .await?;
+    notifier.seed(&app, &out.mails, is_primary_inbox);
+    Ok(out)
 }
 
 fn temp(c: &AppConfig) -> Reply<&Temp> {
@@ -182,6 +259,7 @@ pub async fn create_temp_mailbox(
     app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
     name: Option<String>,
     domain: Option<String>,
     enable_random_subdomain: bool,
@@ -196,6 +274,7 @@ pub async fn create_temp_mailbox(
     )
     .await?;
     let info = vault(&store, c.temp_epoch, b)?;
+    sync.wake();
     app.clipboard()
         .write_text(info.address.clone())
         .map_err(|_| "邮箱已创建并保存，但复制失败，请在抽屉复制地址")?;
@@ -206,17 +285,21 @@ pub async fn create_temp_mailbox(
 pub async fn import_temp_mailbox(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
     jwt: String,
 ) -> Reply<BoxInfo> {
     let c = store.read();
     let b = temp_mail::import(&http, temp(&c)?, jwt.trim().into()).await?;
-    vault(&store, c.temp_epoch, b)
+    let info = vault(&store, c.temp_epoch, b)?;
+    sync.wake();
+    Ok(info)
 }
 
 #[tauri::command]
 pub async fn delete_temp_mailbox(
     store: State<'_, Store>,
     http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
     address: String,
 ) -> Reply<()> {
     let c = store.read();
@@ -233,7 +316,9 @@ pub async fn delete_temp_mailbox(
             .mailboxes
             .retain(|b| b.info.address != address || &b.jwt != jwt);
         Ok(())
-    })
+    })?;
+    sync.wake();
+    Ok(())
 }
 
 #[tauri::command]
@@ -285,6 +370,7 @@ pub async fn mark_mail_read(
 ) -> Reply<()> {
     change(&store, &http, source, mail_id, temp_address, false).await
 }
+
 #[tauri::command]
 pub async fn delete_mail(
     store: State<'_, Store>,
@@ -294,6 +380,69 @@ pub async fn delete_mail(
     temp_address: Option<String>,
 ) -> Reply<()> {
     change(&store, &http, source, mail_id, temp_address, true).await
+}
+
+#[tauri::command]
+pub async fn send_cloud_email(
+    app: AppHandle,
+    store: State<'_, Store>,
+    http: State<'_, Http>,
+    notifier: State<'_, Notifier>,
+    account_id: i64,
+    name: String,
+    send_type: String,
+    reply_email_id: Option<i64>,
+    to: Vec<String>,
+    cc: Vec<String>,
+    bcc: Vec<String>,
+    subject: String,
+    text: String,
+    attachments: Vec<cloud_mail::SendAttachment>,
+) -> Reply<UnifiedMail> {
+    let c = store.read();
+    let sent = cloud_mail::send(
+        &http,
+        cloud(&c)?,
+        cloud_mail::SendInput {
+            account_id,
+            name,
+            send_type,
+            reply_email_id,
+            to,
+            cc,
+            bcc,
+            subject,
+            text,
+            attachments,
+        },
+    )
+    .await?;
+    if sent.id > 0 {
+        notifier.seed(&app, std::slice::from_ref(&sent), false);
+    }
+    Ok(sent)
+}
+
+#[tauri::command]
+pub fn get_sync_status(store: State<'_, Store>, sync: State<'_, SyncHandle>) -> SyncStatus {
+    sync.snapshot(store.read().prefs.dnd)
+}
+
+#[tauri::command]
+pub fn toggle_dnd(
+    app: AppHandle,
+    store: State<'_, Store>,
+    sync: State<'_, SyncHandle>,
+    enabled: bool,
+) -> Reply<bool> {
+    store.update(|c| {
+        c.prefs.dnd = enabled;
+        Ok(())
+    })?;
+    tray::set_dnd_checked(&app, enabled);
+    let _ = app.emit("app:dnd", enabled);
+    sync.emit_status(&app, enabled);
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -331,12 +480,14 @@ pub fn open_external_url(app: AppHandle, url: String) -> Reply<()> {
         .open_url(u.to_string(), None::<String>)
         .map_err(|_| "无法打开系统默认应用".into())
 }
+
 #[tauri::command]
 pub fn copy_text(app: AppHandle, text: String) -> Reply<()> {
     app.clipboard()
         .write_text(text)
         .map_err(|_| "写入剪贴板失败".into())
 }
+
 #[tauri::command]
 pub fn hide_to_tray(app: AppHandle) -> Reply<()> {
     tray::main_window(&app)

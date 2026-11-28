@@ -9,13 +9,16 @@ import {
   filter,
   init,
   mark,
+  mergeIncomingMails,
+  openCompose,
   refresh,
   remove,
+  requestCloseCompose,
   s,
   selected,
   selectRelative,
 } from "./stores/app";
-import type { Filter } from "./types/mail";
+import type { Filter, SyncNewMailsEvent, SyncStatus } from "./types/mail";
 import TitleBar from "./components/TitleBar.vue";
 import OnboardingView from "./components/OnboardingView.vue";
 import MailListPane from "./components/MailListPane.vue";
@@ -23,6 +26,7 @@ import MailReaderPane from "./components/MailReaderPane.vue";
 import NavDrawer from "./components/NavDrawer.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import MailboxDialog from "./components/MailboxDialog.vue";
+import ComposeModal from "./components/ComposeModal.vue";
 import Icon from "./components/Icon.vue";
 
 const list = ref<InstanceType<typeof MailListPane>>();
@@ -43,6 +47,7 @@ function keys(e: KeyboardEvent) {
     e.preventDefault();
     if (s.menu) s.menu = false;
     else if (s.confirm) s.confirm = null;
+    else if (s.compose) requestCloseCompose();
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
     else if (s.drawer) s.drawer = false;
@@ -52,13 +57,24 @@ function keys(e: KeyboardEvent) {
   }
 
   const modalOpen =
-    s.settings || s.confirm || s.drawer || s.boxDialog || s.onboarding;
+    s.settings ||
+    s.confirm ||
+    s.drawer ||
+    s.boxDialog ||
+    s.compose ||
+    s.onboarding;
   if (modalOpen) return;
 
   if (e.ctrlKey && !e.shiftKey) {
-    if (e.key.toLowerCase() === "k") {
+    const key = e.key.toLowerCase();
+    if (key === "k") {
       e.preventDefault();
       list.value?.focusSearch();
+      return;
+    }
+    if (key === "n" && s.cfg.cloudMail) {
+      e.preventDefault();
+      openCompose();
       return;
     }
     if (
@@ -67,7 +83,7 @@ function keys(e: KeyboardEvent) {
       )
     )
       return;
-    if (e.key.toLowerCase() === "r") {
+    if (key === "r") {
       e.preventDefault();
       void refresh();
       return;
@@ -105,29 +121,46 @@ function keys(e: KeyboardEvent) {
   }
 }
 
-let off: (() => void) | undefined,
-  disposed = false;
+const unlisteners: (() => void)[] = [];
+let disposed = false;
 
 onMounted(async () => {
   window.addEventListener("keydown", keys);
   system.addEventListener("change", applyTheme);
   await init();
   if (isTauri() && !disposed) {
-    const unlisten = await listen<Filter>("tray:filter", (e) => {
-      if (!s.onboarding) {
-        s.settings = false;
-        s.boxDialog = "";
-        filter(e.payload);
-      }
-    });
-    if (disposed) unlisten();
-    else off = unlisten;
+    const subs = await Promise.all([
+      listen<Filter>("tray:filter", (e) => {
+        if (!s.onboarding) {
+          s.settings = false;
+          s.boxDialog = "";
+          filter(e.payload);
+        }
+      }),
+      listen<SyncNewMailsEvent>("sync:new-mails", (e) => {
+        mergeIncomingMails(e.payload.mails);
+      }),
+      listen<SyncStatus>("sync:status", (e) => {
+        Object.assign(s.syncStatus, e.payload);
+        s.cfg.dnd = e.payload.dnd;
+      }),
+      listen<boolean>("app:dnd", (e) => {
+        s.cfg.dnd = e.payload;
+        s.syncStatus.dnd = e.payload;
+      }),
+    ]);
+    if (disposed) {
+      for (const fn of subs) fn();
+    } else {
+      unlisteners.push(...subs);
+    }
   }
 });
 
 onBeforeUnmount(() => {
   disposed = true;
-  off?.();
+  for (const fn of unlisteners) fn();
+  unlisteners.length = 0;
   window.removeEventListener("keydown", keys);
   system.removeEventListener("change", applyTheme);
 });
@@ -150,6 +183,7 @@ onBeforeUnmount(() => {
   <Transition name="drawer"><NavDrawer v-if="s.drawer" /></Transition>
   <Transition name="modal"><SettingsModal v-if="s.settings" /></Transition>
   <Transition name="modal"><MailboxDialog v-if="s.boxDialog" /></Transition>
+  <Transition name="modal"><ComposeModal v-if="s.compose" /></Transition>
   <Transition name="modal">
     <div v-if="s.confirm" class="overlay" @click.self="s.confirm = null">
       <div class="modal small" role="alertdialog" aria-modal="true">

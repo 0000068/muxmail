@@ -4,10 +4,13 @@ import { api } from "../api/ipc";
 import { codeOf, keyOf, preview, sender } from "../mail-format";
 import type {
   Account,
+  ComposeDraft,
   Filter,
   Preferences,
   PublicConfig,
+  SendEmailArgs,
   ServiceError,
+  SyncStatus,
   UnifiedMail,
 } from "../types/mail";
 
@@ -16,13 +19,27 @@ const defaults: PublicConfig = {
   closeToTray: true,
   blockRemoteImages: true,
   listPaneWidth: 320,
+  dnd: false,
+  globalShortcutEnabled: true,
+  autostart: false,
+  tempPollSeconds: 30,
   configPath: "",
   needsOnboarding: true,
   cloudMail: null,
   tempMail: null,
 };
+
+const defaultSyncStatus: SyncStatus = {
+  cloudMode: "idle",
+  cloudDetail: "",
+  tempMode: "idle",
+  shortcutRegistered: true,
+  dnd: false,
+};
+
 export const s = reactive({
   cfg: structuredClone(defaults),
+  syncStatus: structuredClone(defaultSyncStatus),
   resolvedTheme: "light" as "light" | "dark",
   ready: false,
   onboarding: true,
@@ -42,19 +59,23 @@ export const s = reactive({
   more: false,
   total: 0,
   loading: false,
+  sending: false,
   drawer: false,
   settings: false,
   menu: false,
   boxDialog: "" as "" | "create" | "import",
+  compose: null as ComposeDraft | null,
   busy: false,
   notice: "",
   noticeKind: "info" as "info" | "error",
   confirm: null as null | { title: string; action: () => Promise<void> },
 });
+
 const localRead = new Set<string>();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
   timer: ReturnType<typeof setTimeout>;
+
 export function notify(message: string, kind: "info" | "error" = "info") {
   s.notice = message;
   s.noticeKind = kind;
@@ -63,6 +84,7 @@ export function notify(message: string, kind: "info" | "error" = "info") {
     s.notice = "";
   }, 4200);
 }
+
 export async function action(fn: () => Promise<unknown>, success?: string) {
   try {
     await fn();
@@ -71,18 +93,31 @@ export async function action(fn: () => Promise<unknown>, success?: string) {
     notify(String(e), "error");
   }
 }
+
 export const copy = (text: string) =>
   action(() => api.copy(text), "已复制到剪贴板");
 export const open = (url: string) => action(() => api.open(url));
 export const copyJwt = (address: string) =>
   action(() => api.copyJwt(address), "访问凭证已复制");
+
 export async function loadConfig() {
   s.cfg = await api.config();
 }
+
+export async function loadSyncStatus() {
+  if (!isTauri()) return;
+  try {
+    s.syncStatus = await api.syncStatus();
+  } catch {
+    // Non-fatal on startup before sync loop emits its first snapshot.
+  }
+}
+
 export async function init() {
   if (isTauri()) {
     try {
       await loadConfig();
+      await loadSyncStatus();
     } catch (e) {
       s.startupError = String(e);
     }
@@ -91,6 +126,7 @@ export async function init() {
   s.ready = true;
   if (!s.onboarding) await refresh();
 }
+
 export function resetList() {
   ++generation;
   s.loading = false;
@@ -109,21 +145,26 @@ export function resetList() {
   localRead.clear();
   searchSeed = [];
 }
+
 export async function connectionChanged() {
   resetList();
   await loadConfig();
+  await loadSyncStatus();
   if (s.cfg.needsOnboarding) {
     s.onboardingRevision++;
     s.filter = "all";
     s.onboarding = true;
     s.settings = false;
     s.drawer = false;
+    s.compose = null;
   } else if (!s.onboarding) await refresh();
 }
+
 export async function enter() {
   s.onboarding = false;
   await refresh();
 }
+
 export async function refresh(append = false) {
   const ticket = ++generation;
   s.loading = true;
@@ -164,6 +205,39 @@ export async function refresh(append = false) {
     if (ticket === generation) s.loading = false;
   }
 }
+
+export function mergeIncomingMails(incoming: UnifiedMail[]) {
+  if (!incoming.length || s.onboarding) return;
+  // Don't pollute "Sent" list or active server-search results with newly received inbox rows.
+  if (s.filter === "cloud" && s.kind === 1) return;
+  if (s.serverSearch) return;
+
+  const rows = new Map<string, UnifiedMail>();
+  for (const m of s.mails) rows.set(keyOf(m), m);
+  let added = 0;
+  for (const m of incoming) {
+    if (
+      m.source === "cloud" &&
+      s.filter === "cloud" &&
+      s.account !== null &&
+      m.accountId !== s.account
+    ) {
+      continue;
+    }
+    const k = keyOf(m);
+    if (!rows.has(k)) added++;
+    if (localRead.has(k)) m.unread = false;
+    rows.set(k, m);
+  }
+  if (added === 0) return;
+  s.mails = [...rows.values()].sort(
+    (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+  );
+  if (incoming.some((m) => m.source === "cloud")) {
+    s.total += incoming.filter((m) => m.source === "cloud").length;
+  }
+}
+
 export const visible = computed(() =>
   s.mails.filter((m) => {
     if (s.filter !== "all" && s.filter !== m.source) return false;
@@ -183,9 +257,11 @@ export const visible = computed(() =>
     );
   }),
 );
+
 export const selected = computed(() =>
   visible.value.find((m) => keyOf(m) === s.selected),
 );
+
 export const unreadCounts = computed(() => {
   let cloud = 0,
     temp = 0;
@@ -196,6 +272,7 @@ export const unreadCounts = computed(() => {
   }
   return { all: cloud + temp, cloud, temp };
 });
+
 export function filter(f: Filter, account: number | null = null, address = "") {
   s.drawer = false;
   s.menu = false;
@@ -213,6 +290,7 @@ export function filter(f: Filter, account: number | null = null, address = "") {
   s.kind = 0;
   if (!s.onboarding) changeListScope();
 }
+
 export function changeListScope() {
   searchSeed = [];
   s.selected = "";
@@ -220,6 +298,7 @@ export function changeListScope() {
   s.more = false;
   void refresh();
 }
+
 watch(
   () => s.search,
   (q) => {
@@ -230,6 +309,7 @@ watch(
     }
   },
 );
+
 export function searchHistory() {
   // Server-side subject hits supplement existing local sender/address/code hits.
   searchSeed = s.search.trim()
@@ -238,29 +318,121 @@ export function searchHistory() {
   s.serverSearch = s.search.trim();
   void refresh();
 }
+
 export async function prefs(change: Partial<Preferences>) {
-  const { theme, closeToTray, blockRemoteImages, listPaneWidth } = s.cfg;
+  const {
+    theme,
+    closeToTray,
+    blockRemoteImages,
+    listPaneWidth,
+    dnd,
+    globalShortcutEnabled,
+    autostart,
+    tempPollSeconds,
+  } = s.cfg;
   const next: Preferences = {
     theme,
     closeToTray,
     blockRemoteImages,
     listPaneWidth,
+    dnd,
+    globalShortcutEnabled,
+    autostart,
+    tempPollSeconds,
     ...change,
   };
   // HiDPI pointer drag can yield fractional pixels; Rust expects u32.
-  next.listPaneWidth = Math.round(Math.max(260, Math.min(460, next.listPaneWidth)));
+  next.listPaneWidth = Math.round(
+    Math.max(260, Math.min(460, next.listPaneWidth)),
+  );
+  next.tempPollSeconds = Math.round(Math.max(0, next.tempPollSeconds));
   await api.preferences(next);
   Object.assign(s.cfg, next);
+  s.syncStatus.dnd = next.dnd;
 }
+
+export async function toggleDnd(enabled: boolean) {
+  const saved = await api.toggleDnd(enabled);
+  s.cfg.dnd = saved;
+  s.syncStatus.dnd = saved;
+  notify(saved ? "已开启勿扰模式，桌面通知已暂停" : "已关闭勿扰模式");
+}
+
+export function openCompose(partial?: Partial<ComposeDraft>) {
+  if (!s.cfg.cloudMail) {
+    s.settings = true;
+    notify("请先连接主力邮局后再发信", "error");
+    return;
+  }
+  s.drawer = false;
+  s.menu = false;
+  const defaultAccountId =
+    partial?.accountId ?? s.account ?? s.accounts[0]?.accountId ?? null;
+  s.compose = {
+    accountId: defaultAccountId,
+    sendType: partial?.sendType ?? "",
+    replyEmailId: partial?.replyEmailId ?? null,
+    to: partial?.to ?? "",
+    cc: partial?.cc ?? "",
+    bcc: partial?.bcc ?? "",
+    subject: partial?.subject ?? "",
+    text: partial?.text ?? "",
+    dirty: false,
+  };
+}
+
+export function requestCloseCompose() {
+  if (!s.compose) return;
+  const hasDraft = Boolean(
+    s.compose.dirty ||
+      s.compose.subject.trim() ||
+      s.compose.text.trim() ||
+      s.compose.to.trim(),
+  );
+  if (hasDraft) {
+    ask("放弃当前正在编辑的邮件草稿？", async () => {
+      s.compose = null;
+    });
+  } else {
+    s.compose = null;
+  }
+}
+
+export async function sendEmail(args: SendEmailArgs) {
+  if (s.sending) return false;
+  s.sending = true;
+  try {
+    const sent = await api.sendCloudEmail(args);
+    notify(args.sendType === "reply" ? "回复已发送" : "邮件已发送");
+    // If user is currently viewing Sent folder, prepend immediately.
+    if (s.filter === "cloud" && s.kind === 1 && sent.id > 0) {
+      const rows = new Map<string, UnifiedMail>();
+      rows.set(keyOf(sent), sent);
+      for (const m of s.mails) rows.set(keyOf(m), m);
+      s.mails = [...rows.values()].sort(
+        (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+      );
+    }
+    return true;
+  } catch (e) {
+    notify(String(e), "error");
+    return false;
+  } finally {
+    s.sending = false;
+  }
+}
+
 export function ask(title: string, fn: () => Promise<void>) {
   s.menu = false;
   s.confirm = { title, action: fn };
 }
+
 export async function confirmAction() {
   const confirm = s.confirm;
   s.confirm = null;
   if (confirm) await action(confirm.action);
 }
+
 export function destroy(address: string) {
   ask(`销毁 ${address}？服务器上的邮箱和本地凭证将被移除。`, async () => {
     await api.destroy(address);
@@ -270,6 +442,7 @@ export function destroy(address: string) {
     notify("临时邮箱已移除");
   });
 }
+
 export async function makeBox(
   random = false,
   name?: string,
@@ -307,6 +480,7 @@ export async function makeBox(
     s.busy = false;
   }
 }
+
 export function selectRelative(delta: 1 | -1) {
   const list = visible.value;
   if (!list.length) return;
@@ -319,10 +493,12 @@ export function selectRelative(delta: 1 | -1) {
       : Math.max(0, Math.min(list.length - 1, idx + delta));
   s.selected = keyOf(list[nextIdx]);
 }
+
 export function toggleQuickTheme() {
   const next = s.resolvedTheme === "dark" ? "light" : "dark";
   return action(() => prefs({ theme: next }));
 }
+
 export function mark(m: UnifiedMail) {
   return action(async () => {
     await api.read(m.source, m.id, m.tempAddress);
@@ -330,6 +506,7 @@ export function mark(m: UnifiedMail) {
     if (m.source === "temp") localRead.add(keyOf(m));
   });
 }
+
 export function remove(m: UnifiedMail) {
   ask(`删除「${m.subject || "无主题"}」？此操作不可撤销。`, async () => {
     await api.delete(m.source, m.id, m.tempAddress);

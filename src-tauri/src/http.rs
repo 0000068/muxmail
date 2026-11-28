@@ -43,6 +43,21 @@ pub fn build_allowed_url(base: &str, path: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+pub fn build_allowed_wss_url(base: &str, path: &str) -> Result<(Url, String), String> {
+    let origin = normalize_https_origin(base)?;
+    let mut url = build_allowed_url(base, path)?;
+    url.set_scheme("wss")
+        .map_err(|_| "无法构造安全的 WebSocket 地址")?;
+    if url.host_str() != origin.host_str()
+        || url.port_or_known_default() != origin.port_or_known_default()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("已阻止跨源 WebSocket 连接".into());
+    }
+    Ok((url, origin.origin().ascii_serialization()))
+}
+
 pub enum Auth<'a> {
     Cloud(Option<&'a str>),
     Temp(&'a str, Option<&'a str>),

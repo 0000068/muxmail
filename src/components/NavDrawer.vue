@@ -8,6 +8,7 @@ import {
   filter,
   makeBox,
   open,
+  openCompose,
   prefs,
   s,
 } from "../stores/app";
@@ -39,7 +40,7 @@ function openSettings() {
         <div>
           <strong style="font-size: 16px; letter-spacing: -0.02em">MuxMail</strong>
           <small class="muted" style="display: block; margin-top: 1px">
-            v0.2 · 纯本地开源
+            v0.3 · 纯本地开源
           </small>
         </div>
         <button
@@ -58,6 +59,17 @@ function openSettings() {
         </span>
         <div class="salt-group">
           <template v-if="s.cfg.cloudMail">
+            <button
+              type="button"
+              class="drawer-list-btn"
+              @click="openCompose()"
+            >
+              <span class="row">
+                <Icon name="edit" :size="15" />
+                <span>撰写新邮件</span>
+              </span>
+              <kbd class="kbd-hint">Ctrl N</kbd>
+            </button>
             <button
               type="button"
               class="drawer-list-btn"

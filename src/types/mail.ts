@@ -6,6 +6,10 @@ export interface Preferences {
   closeToTray: boolean;
   blockRemoteImages: boolean;
   listPaneWidth: number;
+  dnd: boolean;
+  globalShortcutEnabled: boolean;
+  autostart: boolean;
+  tempPollSeconds: number;
 }
 export interface CloudInfo {
   url: string;
@@ -88,4 +92,43 @@ export interface Inbox {
   cloudHasMore: boolean;
   cloudCursorId: number;
   errors: ServiceError[];
+}
+export interface SendAttachment {
+  filename: string;
+  mimeType: string;
+  contentBase64: string;
+}
+export interface SendEmailArgs {
+  accountId: number;
+  name: string;
+  sendType: "" | "reply";
+  replyEmailId: number | null;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string;
+  attachments: SendAttachment[];
+}
+export interface SyncStatus {
+  cloudMode: "idle" | "connecting" | "ws" | "poll" | "auth_expired" | string;
+  cloudDetail: string;
+  tempMode: "idle" | "polling" | "disabled" | string;
+  shortcutRegistered: boolean;
+  dnd: boolean;
+}
+export interface SyncNewMailsEvent {
+  source: Source;
+  mails: UnifiedMail[];
+}
+export interface ComposeDraft {
+  accountId: number | null;
+  sendType: "" | "reply";
+  replyEmailId: number | null;
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  text: string;
+  dirty?: boolean;
 }

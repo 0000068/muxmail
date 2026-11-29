@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import MessageBody from "./MessageBody.vue";
+import EmojiPicker from "./EmojiPicker.vue";
 import Icon from "./Icon.vue";
 import { api } from "../api/ipc";
 import {
@@ -9,6 +10,7 @@ import {
   copyJwt,
   destroy,
   forwardMail,
+  isStarred,
   mark,
   notify,
   open,
@@ -17,6 +19,7 @@ import {
   s,
   selected as m,
   sendEmail,
+  toggleStar,
 } from "../stores/app";
 import {
   avatarStyle,
@@ -215,6 +218,24 @@ function onQuickKeydown(e: KeyboardEvent) {
     void submitQuickReply();
   }
 }
+
+function insertQuickEmoji(emoji: string) {
+  const el = quickInput.value;
+  if (!el) {
+    quickText.value += emoji;
+    return;
+  }
+  const start = el.selectionStart ?? quickText.value.length;
+  const end = el.selectionEnd ?? start;
+  quickText.value =
+    quickText.value.slice(0, start) + emoji + quickText.value.slice(end);
+  void nextTick(() => {
+    resizeQuickInput();
+    el.focus();
+    const pos = start + emoji.length;
+    el.setSelectionRange(pos, pos);
+  });
+}
 </script>
 <template>
   <section class="reader">
@@ -250,6 +271,16 @@ function onQuickKeydown(e: KeyboardEvent) {
                 <time class="tabular">{{ timeOf(m, true) }}</time>
               </div>
               <div class="reader-actions">
+                <button
+                  type="button"
+                  class="ghost star-btn"
+                  :class="{ starred: isStarred(m) }"
+                  :title="isStarred(m) ? '取消收藏 (S)' : '收藏邮件 (S)'"
+                  :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
+                  @click="toggleStar(m)"
+                >
+                  <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="14" />
+                </button>
                 <button
                   v-if="m.source === 'cloud'"
                   type="button"
@@ -502,6 +533,7 @@ function onQuickKeydown(e: KeyboardEvent) {
           </button>
         </div>
         <div class="quick-reply-box">
+          <EmojiPicker :disabled="s.sending" @select="insertQuickEmoji" />
           <textarea
             ref="quickInput"
             v-model="quickText"

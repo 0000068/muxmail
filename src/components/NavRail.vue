@@ -11,12 +11,14 @@ import {
   openCompose,
   openSettings,
   s,
+  starredCount,
   unreadCounts,
 } from "../stores/app";
 import Icon from "./Icon.vue";
 
-const tempWrapRef = ref<HTMLElement>();
+const genRef = ref<HTMLElement>();
 const copiedBox = ref("");
+const genMenuStyle = ref<Record<string, string>>({});
 const ctxBox = ref<{ addr: string; x: number; y: number } | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -40,6 +42,35 @@ async function copyBoxAddr(addr: string) {
   }, 1400);
 }
 
+function toggleGenMenu() {
+  ctxBox.value = null;
+  if (s.menu) {
+    s.menu = false;
+    return;
+  }
+  const rect = genRef.value?.getBoundingClientRect();
+  if (rect) {
+    const hasClearAll = (s.cfg.tempMail?.mailboxes.length ?? 0) >= 2;
+    const estH = hasClearAll ? 204 : 162;
+    const width = Math.max(198, Math.round(rect.width));
+    const showUp = window.innerHeight - rect.bottom < estH + 12 && rect.top > estH + 12;
+    genMenuStyle.value = showUp
+      ? {
+          left: `${Math.max(8, rect.left)}px`,
+          bottom: `${Math.max(10, window.innerHeight - rect.top + 6)}px`,
+          width: `${width}px`,
+          transformOrigin: "bottom left",
+        }
+      : {
+          left: `${Math.max(8, rect.left)}px`,
+          top: `${Math.max(46, rect.bottom + 6)}px`,
+          width: `${width}px`,
+          transformOrigin: "top left",
+        };
+  }
+  s.menu = true;
+}
+
 function openTempDialog(mode: "create" | "import") {
   s.menu = false;
   s.boxDialog = mode;
@@ -53,14 +84,16 @@ function openBoxContext(e: MouseEvent, addr: string) {
 }
 
 function onDocDown(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
   if (
     s.menu &&
-    tempWrapRef.value &&
-    !tempWrapRef.value.contains(e.target as Node)
+    target &&
+    !genRef.value?.contains(target) &&
+    !target.closest(".rail-pop-portal")
   ) {
     s.menu = false;
   }
-  if (ctxBox.value && !(e.target as HTMLElement)?.closest?.(".ctx-menu")) {
+  if (ctxBox.value && !target?.closest?.(".ctx-menu")) {
     ctxBox.value = null;
   }
 }
@@ -100,6 +133,23 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
             <span class="rail-label">全部收件箱</span>
             <span v-if="unreadCounts.all > 0" class="rail-badge">
               {{ unreadCounts.all > 99 ? "99+" : unreadCounts.all }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="rail-item"
+            :class="{ active: s.filter === 'starred' }"
+            @click="filter('starred')"
+          >
+            <Icon
+              :name="s.filter === 'starred' ? 'star-filled' : 'star'"
+              :size="14"
+              :style="s.filter === 'starred' ? { color: 'var(--salt-star)' } : undefined"
+            />
+            <span class="rail-label">收藏夹</span>
+            <span v-if="starredCount > 0" class="rail-badge subtle">
+              {{ starredCount > 99 ? "99+" : starredCount }}
             </span>
           </button>
 
@@ -203,7 +253,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         </section>
 
         <!-- Temp Mailboxes -->
-        <section ref="tempWrapRef" class="rail-group rail-temp-group">
+        <section class="rail-group rail-temp-group">
           <div class="rail-head">
             <span class="rail-title">{{
               s.cfg.tempMail?.label || "临时邮箱"
@@ -222,11 +272,11 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           </div>
 
           <template v-if="s.cfg.tempMail">
-            <div class="rail-temp-gen">
+            <div ref="genRef" class="rail-temp-gen">
               <button
                 type="button"
                 class="rail-gen-main"
-                :class="s.cfg.cloudMail ? 'tonal' : 'primary'"
+                :class="{ primary: !s.cfg.cloudMail }"
                 :disabled="
                   s.busy || s.cfg.tempMail.enableUserCreateEmail === false
                 "
@@ -243,10 +293,10 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
               <button
                 type="button"
                 class="rail-gen-caret"
-                :class="s.cfg.cloudMail ? 'tonal' : 'primary'"
+                :class="{ primary: !s.cfg.cloudMail }"
                 aria-label="更多临时邮箱创建方式"
                 :aria-expanded="s.menu"
-                @click="s.menu = !s.menu"
+                @click="toggleGenMenu"
               >
                 <Icon
                   name="chevron-down"
@@ -257,65 +307,6 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                   }"
                 />
               </button>
-
-              <Transition name="pop">
-                <div v-if="s.menu" class="pop-menu rail-pop-menu">
-                  <button
-                    type="button"
-                    class="pop-menu-item"
-                    :disabled="!s.cfg.tempMail.enableUserCreateEmail"
-                    @click="makeBox()"
-                  >
-                    <Icon name="bolt" :size="14" />
-                    <span>普通临时邮箱</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="pop-menu-item"
-                    :disabled="
-                      !s.cfg.tempMail.enableUserCreateEmail ||
-                      !s.cfg.tempMail.randomSubdomainDomains.length
-                    "
-                    @click="makeBox(true)"
-                  >
-                    <Icon name="sparkle" :size="14" />
-                    <span>随机二级子域创建</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="pop-menu-item"
-                    :disabled="!s.cfg.tempMail.enableUserCreateEmail"
-                    @click="openTempDialog('create')"
-                  >
-                    <Icon name="plus" :size="14" />
-                    <span>自定义前缀 / 域名</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="pop-menu-item"
-                    @click="openTempDialog('import')"
-                  >
-                    <Icon name="import" :size="14" />
-                    <span>粘贴凭证 (JWT) 导入</span>
-                  </button>
-                  <template v-if="s.cfg.tempMail.mailboxes.length >= 2">
-                    <span class="menu-sep" />
-                    <button
-                      type="button"
-                      class="pop-menu-item danger"
-                      @click="
-                        s.menu = false;
-                        destroyAllTempMailboxes();
-                      "
-                    >
-                      <Icon name="trash" :size="14" />
-                      <span>
-                        清空全部临时邮箱 ({{ s.cfg.tempMail.mailboxes.length }})
-                      </span>
-                    </button>
-                  </template>
-                </div>
-              </Transition>
             </div>
 
             <button
@@ -427,6 +418,74 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       </footer>
     </div>
 
+    <!-- Teleported Temp Generator Menu (100% opaque, never clipped or jumbled!) -->
+    <Teleport to="body">
+      <Transition name="pop">
+        <div
+          v-if="s.menu && s.cfg.tempMail"
+          class="rail-pop-portal"
+          :style="genMenuStyle"
+          role="menu"
+        >
+          <button
+            type="button"
+            class="pop-menu-item"
+            :disabled="!s.cfg.tempMail.enableUserCreateEmail"
+            @click="makeBox()"
+          >
+            <Icon name="bolt" :size="14" />
+            <span>普通临时邮箱</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            :disabled="
+              !s.cfg.tempMail.enableUserCreateEmail ||
+              !s.cfg.tempMail.randomSubdomainDomains.length
+            "
+            @click="makeBox(true)"
+          >
+            <Icon name="sparkle" :size="14" />
+            <span>随机二级子域创建</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            :disabled="!s.cfg.tempMail.enableUserCreateEmail"
+            @click="openTempDialog('create')"
+          >
+            <Icon name="plus" :size="14" />
+            <span>自定义前缀 / 域名</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="openTempDialog('import')"
+          >
+            <Icon name="import" :size="14" />
+            <span>粘贴凭证 (JWT) 导入</span>
+          </button>
+          <template v-if="s.cfg.tempMail.mailboxes.length >= 2">
+            <span class="menu-sep" />
+            <button
+              type="button"
+              class="pop-menu-item danger"
+              @click="
+                s.menu = false;
+                destroyAllTempMailboxes();
+              "
+            >
+              <Icon name="trash" :size="14" />
+              <span>
+                清空全部临时邮箱 ({{ s.cfg.tempMail.mailboxes.length }})
+              </span>
+            </button>
+          </template>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Teleported Temp Box Right-Click Menu -->
     <Teleport to="body">
       <Transition name="pop">
         <div

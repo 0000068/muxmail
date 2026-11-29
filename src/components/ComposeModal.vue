@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { formatBytes } from "../mail-format";
 import {
   notify,
@@ -8,6 +8,7 @@ import {
   sendEmail,
 } from "../stores/app";
 import type { SendAttachment } from "../types/mail";
+import EmojiPicker from "./EmojiPicker.vue";
 import Icon from "./Icon.vue";
 import SaltSelect, { type SelectOption } from "./SaltSelect.vue";
 
@@ -178,6 +179,26 @@ function onBodyKeydown(e: KeyboardEvent) {
     void submit();
   }
 }
+
+function insertBodyEmoji(emoji: string) {
+  if (!s.compose) return;
+  const el = bodyInput.value;
+  if (!el) {
+    s.compose.text += emoji;
+    s.compose.dirty = true;
+    return;
+  }
+  const start = el.selectionStart ?? s.compose.text.length;
+  const end = el.selectionEnd ?? start;
+  s.compose.text =
+    s.compose.text.slice(0, start) + emoji + s.compose.text.slice(end);
+  s.compose.dirty = true;
+  void nextTick(() => {
+    el.focus();
+    const pos = start + emoji.length;
+    el.setSelectionRange(pos, pos);
+  });
+}
 </script>
 
 <template>
@@ -338,6 +359,7 @@ function onBodyKeydown(e: KeyboardEvent) {
             <Icon name="paperclip" :size="14" />
             <span>添加附件</span>
           </button>
+          <EmojiPicker :disabled="s.sending" @select="insertBodyEmoji" />
           <small class="muted">Ctrl + Enter 发送</small>
         </div>
         <div class="row">

@@ -18,7 +18,30 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.4.0";
+export const APP_VERSION = "1.5.0";
+
+const STARRED_STORAGE_KEY = "muxmail:starred:v1";
+
+function loadStarred(): string[] {
+  try {
+    const raw = localStorage.getItem(STARRED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStarred(keys: string[]) {
+  try {
+    localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(keys.slice(0, 500)));
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
 
 export type SettingsTab = "connections" | "sync" | "appearance" | "about";
 
@@ -68,6 +91,7 @@ export const s = reactive({
   lastSyncedAt: 0,
   batchMode: false,
   checkedKeys: [] as string[],
+  starredKeys: loadStarred(),
   batchBusy: false,
   selected: "",
   cursor: 0,
@@ -307,6 +331,8 @@ export async function connectionChanged() {
     s.settings = false;
     s.menu = false;
     s.compose = null;
+    s.starredKeys = [];
+    saveStarred([]);
   } else if (!s.onboarding) await refresh();
 }
 
@@ -411,9 +437,14 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
 }
 
 export const visible = computed(() => {
+  const starSet = s.filter === "starred" ? new Set(s.starredKeys) : null;
   const list = s.mails.filter((m) => {
     if (s.unreadOnly && !m.unread) return false;
-    if (s.filter !== "all" && s.filter !== m.source) return false;
+    if (starSet) {
+      if (!starSet.has(keyOf(m))) return false;
+    } else if (s.filter !== "all" && s.filter !== m.source) {
+      return false;
+    }
     if (s.filter === "temp" && s.address && s.address !== m.tempAddress)
       return false;
     const q = s.search.trim().toLocaleLowerCase();
@@ -431,6 +462,28 @@ export const visible = computed(() => {
   });
   return s.sortAsc ? [...list].reverse() : list;
 });
+
+export const starredCount = computed(() => {
+  if (!s.starredKeys.length) return 0;
+  const set = new Set(s.starredKeys);
+  return s.mails.reduce((n, m) => n + (set.has(keyOf(m)) ? 1 : 0), 0);
+});
+
+export function isStarred(m: UnifiedMail): boolean {
+  return s.starredKeys.includes(keyOf(m));
+}
+
+export function toggleStar(m: UnifiedMail) {
+  const k = keyOf(m);
+  if (s.starredKeys.includes(k)) {
+    s.starredKeys = s.starredKeys.filter((x) => x !== k);
+    notify("已取消收藏");
+  } else {
+    s.starredKeys = [k, ...s.starredKeys];
+    notify("已加入收藏夹");
+  }
+  saveStarred(s.starredKeys);
+}
 
 export const visibleUnreadCount = computed(
   () => visible.value.filter((m) => m.unread).length,

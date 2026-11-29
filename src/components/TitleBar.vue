@@ -94,8 +94,9 @@ const statusTooltip = computed(() => {
       <strong>MuxMail</strong>
     </div>
     <button
-      class="titlebar-status"
+      class="titlebar-led"
       :title="statusTooltip"
+      :aria-label="status"
       @click="openSettings('connections')"
     >
       <i
@@ -105,7 +106,6 @@ const statusTooltip = computed(() => {
           error: hasError,
         }"
       />
-      <span>{{ status }}</span>
     </button>
     <div class="titlebar-drag" data-tauri-drag-region />
     <div class="titlebar-tools">

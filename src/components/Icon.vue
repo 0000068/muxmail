@@ -47,7 +47,10 @@ export type IconName =
   | "check-double"
   | "forward"
   | "sort-desc"
-  | "sort-asc";
+  | "sort-asc"
+  | "star"
+  | "star-filled"
+  | "smile";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -241,6 +244,21 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     <template v-else-if="name === 'sort-asc'">
       <path d="M4 7h10M4 12h7M4 17h4" />
       <path d="M17 18V6m0 0-3 3m3-3 3 3" />
+    </template>
+    <template v-else-if="name === 'star'">
+      <path d="m12 3.2 2.65 5.38 5.94.86-4.3 4.19 1.02 5.91L12 16.75l-5.31 2.79 1.02-5.91-4.3-4.19 5.94-.86L12 3.2Z" />
+    </template>
+    <template v-else-if="name === 'star-filled'">
+      <path
+        fill="currentColor"
+        d="m12 3.2 2.65 5.38 5.94.86-4.3 4.19 1.02 5.91L12 16.75l-5.31 2.79 1.02-5.91-4.3-4.19 5.94-.86L12 3.2Z"
+      />
+    </template>
+    <template v-else-if="name === 'smile'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8" />
+      <circle cx="9" cy="9.5" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="9.5" r="0.9" fill="currentColor" stroke="none" />
     </template>
   </svg>
 </template>

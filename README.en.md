@@ -14,35 +14,36 @@
 
 ## Overview
 
-**MuxMail** unifies two popular self-hosted Cloudflare Workers email backends into a single **~9 MB native Windows desktop app** (built with Tauri v2, Rust async networking, and a pure-neutral SaltUI Desktop × Telegram Desktop dual-pane interface):
+**MuxMail** unifies two popular self-hosted Cloudflare Workers email backends into a single **~4 MB native Windows installer** (built with Tauri v2, Rust async networking, and a calm, editorial 3-column desktop mail interface):
 
-- **[maillab/cloud-mail](https://github.com/maillab/cloud-mail)** — primary multi-alias custom-domain mail server (inbox, sent, quick-reply, compose with attachments, real-time WSS push).
-- **[dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email)** — disposable temporary inbox (1-click random subdomain mailboxes, server-side WASM parsed mails, OTP extraction, instant destroy).
+- **[maillab/cloud-mail](https://github.com/maillab/cloud-mail)** — primary multi-alias custom-domain mail server (inbox, sent, quick-reply, forward, compose with attachments, real-time WSS push).
+- **[dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email)** — disposable temporary inbox (1-click random subdomain mailboxes, server-side WASM parsed mails, inline OTP copy, instant destroy).
 
-You can connect **either one or both**. No backend modifications are required.
+You can connect **either one or both**, with bare-domain `https://` auto-completion and zero backend modifications required.
 
 ---
 
 ## Key Features
 
-- **Unified Dual-Pane Workspace**: Search across senders, addresses, subjects, and verification codes (`Ctrl+K`), filter by source (`Ctrl+1/2/3`), navigate via keyboard (`↑/↓` or `j/k`).
-- **Bidirectional Sending & Quick-Reply**: Bottom Telegram-style quick-reply bar automatically locks to the incoming email's `accountId` (`Ctrl+Enter` to send); full `ComposeModal` (`Ctrl+N`) supports To / CC / BCC and up to 10 attachments (10 MB).
-- **Real-Time Background Sync + Proxy Fallback**: Native Rust `tokio-tungstenite` connects to `WSS /realtime` with matching `Origin` & `Authorization` headers, automatically falling back to 20s incremental polling if a local proxy blocks raw WebSocket tunnels; configurable `15s / 30s / 60s / off` background polling for temporary mailboxes.
-- **Native Desktop Integration**: Deduplicated Windows Toast notifications (with OTP highlighting and burst collapsing), system tray unread tooltip, Do-Not-Disturb sync, global `Alt+M` show/hide hotkey, and silent autostart.
-- **Instant Offline Cache**: Bounded local cache (up to 200 recent emails) renders immediately on launch and stays readable offline.
-- **Built-In Setup Guide & SHA-256 Verified In-App Updates**: Interactive 3-tab guide teaches newcomers how to self-host custom domain email on Cloudflare for free; opt-in manual update check verifies `SHA256SUMS.txt` from GitHub Releases before launching the installer.
+- **Classic 3-Column Collapsible Workspace**: Permanent collapsible left navigation rail (Compose, All Inbox, Starred, Sent, per-account unread badges, 1-click temp mailbox generator & vault), focused full-height mail list, and an elevated floating reading stage.
+- **Batch Management & Context Menus**: Toggle batch mode or use `Ctrl+Click` / `Shift+Click` (`Ctrl+A` select all) for batch mark-read and batch delete across both backends; 1-click mark-all-read, clear-all temp mailboxes, sort order toggle, and frosted right-click context menus.
+- **Starred Emails & 1-Click Inline OTP Copy**: Star any primary or temporary email (`S`) into your local Starred view; copy detected verification codes directly from the list row without even opening the email, and filter unread (`U`).
+- **Quick-Reply, Forward & Emoji Picker**: Bottom quick-reply bar locks to the incoming `accountId` (`Ctrl+Enter` to send); includes a built-in lightweight Emoji picker in both Quick-Reply and `ComposeModal` (`Ctrl+N`), plus Forward, Copy Body, Copy Verification Link, CC/BCC, and up to 10 attachments (10 MB).
+- **Real-Time Background Sync + Proxy Fallback**: Native Rust `tokio-tungstenite` connects to `WSS /realtime` with matching `Origin` & `Authorization` headers, automatically falling back to 20s incremental polling if a proxy blocks WebSocket tunnels; configurable `15s / 30s / 60s / off` polling for temporary mailboxes.
+- **Native Desktop Integration**: Deduplicated Windows Toast notifications, system tray unread tooltip, Do-Not-Disturb sync, global `Alt+M` show/hide hotkey, and silent autostart.
+- **Instant Offline Cache & Lossless In-App Updates**: Bounded 200-mail local cache renders immediately on startup; 2-column Settings includes opt-in GitHub Releases check with **SHA-256 verification** and automatic passive in-place updates (`/P /UPDATE /R`) that preserve all local config, caches, and autostart entries.
 
 ---
 
 ## Self-Hosting Quick Start
 
-MuxMail is a local client and does not host email accounts. To get started:
+MuxMail is a local client and does not host email accounts. To get started (an interactive 3-tab guide is also built right into the app's top-right guide icon):
 
 1. Point a personal domain to a free [Cloudflare](https://dash.cloudflare.com) account and enable **Email Routing**.
 2. Deploy one or both upstream open-source backends:
    - **Primary Mail**: [maillab/cloud-mail](https://github.com/maillab/cloud-mail) ([Docs](https://doc.skymail.ink)) — pair with free [Resend](https://resend.com) for outbound sending.
    - **Temp Mail**: [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) ([Docs](https://temp-mail-docs.awsl.uk)) — set `PASSWORDS` to protect your instance and optionally enable `RANDOM_SUBDOMAIN_DOMAINS`.
-3. Download MuxMail from [GitHub Releases](https://github.com/0000068/muxmail/releases), enter your `https://...` instance URL(s), and connect. (Full interactive guidance is also built right into the app!)
+3. Download MuxMail from [GitHub Releases](https://github.com/0000068/muxmail/releases), enter your instance domain(s) (`https://` auto-completed), and connect.
 
 ---
 

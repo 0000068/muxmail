@@ -87,8 +87,8 @@ button {
   gap: 6px;
   cursor: pointer;
   border: 0;
-  border-radius: var(--salt-radius-pill);
-  padding: 6px 13px;
+  border-radius: var(--salt-radius-btn);
+  padding: 6px 12px;
   background: var(--salt-subtle-btn);
   box-shadow: var(--salt-shadow-btn);
   color: var(--salt-text);
@@ -109,7 +109,7 @@ button:hover:not(:disabled) {
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.968);
+  transform: scale(0.972);
   opacity: 0.92;
 }
 
@@ -130,7 +130,7 @@ textarea:focus-visible {
 button.primary {
   background: var(--salt-primary-bg);
   box-shadow: var(--salt-shadow-primary);
-  color: #ffffff;
+  color: var(--salt-primary-fg);
   font-weight: 550;
 }
 
@@ -141,7 +141,7 @@ button.primary:hover:not(:disabled) {
 }
 
 button.primary:active:not(:disabled) {
-  transform: scale(0.972) translateY(0);
+  transform: scale(0.974) translateY(0);
 }
 
 button.ghost {
@@ -155,16 +155,14 @@ button.ghost:hover:not(:disabled) {
 }
 
 button.tonal {
-  background: var(--salt-highlight-soft);
-  box-shadow: inset 0 0 0 1px rgba(4, 112, 230, 0.12);
-  color: var(--salt-highlight-text);
+  background: var(--salt-chip-bg);
+  box-shadow: inset 0 0 0 1px var(--salt-stroke);
+  color: var(--salt-text);
 }
 
 button.tonal:hover:not(:disabled) {
-  background: var(--salt-highlight-soft-hover);
-  box-shadow:
-    inset 0 0 0 1px rgba(4, 112, 230, 0.18),
-    0 2px 6px rgba(4, 112, 230, 0.12);
+  background: var(--salt-well-hover);
+  box-shadow: inset 0 0 0 1px var(--salt-stroke-strong);
 }
 
 button.danger-btn {
@@ -588,27 +586,25 @@ fieldset {
   pointer-events: none;
 }
 
-.titlebar-status {
-  height: 25px;
-  padding: 0 10px;
+.titlebar-led {
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border-radius: var(--salt-radius-pill);
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-sm);
-  font-size: 11.5px;
-  font-weight: 550;
-  color: var(--salt-sub-text);
-  gap: 6px;
+  background: transparent;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
 }
 
-.titlebar-status:hover {
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-btn-hover);
-  color: var(--salt-text);
+.titlebar-led:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
 }
 
 .status-dot {
-  width: 7px;
-  height: 7px;
+  width: 7.5px;
+  height: 7.5px;
   border-radius: 50%;
   background: var(--salt-warning);
   flex: none;
@@ -1261,30 +1257,34 @@ fieldset {
   min-width: 0;
   height: 32px;
   padding: 0 10px;
-  border-radius: var(--salt-radius-pill) 0 0 var(--salt-radius-pill);
+  border-radius: var(--salt-radius-btn) 0 0 var(--salt-radius-btn);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .rail-gen-caret {
   width: 28px;
   height: 32px;
   padding: 0;
-  border-radius: 0 var(--salt-radius-pill) var(--salt-radius-pill) 0;
-  border-left: 1px solid rgba(4, 112, 230, 0.16);
+  border-radius: 0 var(--salt-radius-btn) var(--salt-radius-btn) 0;
+  border-left: 1px solid var(--salt-divider);
 }
 
 .rail-gen-caret.primary {
   border-left-color: rgba(255, 255, 255, 0.22);
 }
 
-.rail-pop-menu {
-  top: calc(100% + 6px);
-  bottom: auto;
-  left: 0;
-  right: 0;
-  min-width: 0;
-  transform-origin: top left;
+.rail-pop-portal {
+  position: fixed;
+  z-index: 90;
+  padding: 5px;
+  border-radius: var(--salt-radius-card);
+  border: 1px solid var(--salt-popup-border);
+  background: var(--salt-popup-solid);
+  box-shadow: var(--salt-shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .rail-temp-row {
@@ -1508,12 +1508,13 @@ fieldset {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 35px;
-  padding: 0 7px 0 11px;
-  border-radius: 10px;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--salt-radius-btn);
   background: var(--salt-input);
   box-shadow: var(--salt-shadow-btn);
+  overflow: hidden;
   transition:
     background 0.16s ease,
     box-shadow 0.2s var(--ease-spring);
@@ -1522,9 +1523,8 @@ fieldset {
 .search-well:focus-within {
   background: var(--salt-input-focus);
   box-shadow:
-    inset 0 0 0 1.25px var(--salt-highlight),
-    0 0 0 3px var(--salt-highlight-ring),
-    0 2px 8px rgba(4, 112, 230, 0.1);
+    inset 0 0 0 1.25px var(--salt-stroke-strong),
+    0 0 0 3px var(--salt-highlight-ring);
 }
 
 .top-refresh-btn {
@@ -2074,8 +2074,8 @@ fieldset {
   border-radius: 5px;
   font-size: 11px;
   font-weight: 550;
-  background: var(--salt-highlight-soft);
-  color: var(--salt-highlight-text);
+  background: var(--salt-chip-bg);
+  color: var(--salt-chip-fg);
   line-height: 1.45;
 }
 
@@ -2353,14 +2353,14 @@ fieldset {
 .reader-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .reader-actions button {
-  height: 29px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 8.5px;
   font-size: 12px;
-  border-radius: var(--salt-radius-pill);
+  border-radius: var(--salt-radius-btn);
 }
 
 .reader-subject {
@@ -3118,9 +3118,9 @@ fieldset {
 /* v1.1+ UX: unread pill, 1-click inline row OTP copy, sender copy */
 .unread-filter-btn {
   flex: none;
-  height: 23px;
-  padding: 0 9px;
-  border-radius: var(--salt-radius-pill);
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
@@ -3136,8 +3136,8 @@ fieldset {
 
 .unread-filter-btn.active {
   background: var(--salt-primary-bg);
-  box-shadow: var(--salt-shadow-primary);
-  color: #ffffff;
+  box-shadow: none;
+  color: var(--salt-primary-fg);
   font-weight: 600;
 }
 
@@ -3149,7 +3149,7 @@ fieldset {
   padding: 0 7px;
   border-radius: var(--salt-radius-pill);
   background: var(--salt-highlight-soft);
-  box-shadow: inset 0 0 0 1px rgba(4, 112, 230, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(53, 88, 138, 0.18);
   color: var(--salt-highlight-text);
   font-size: 11px;
   font-weight: 650;
@@ -3159,7 +3159,7 @@ fieldset {
 .otp-chip-inline:hover {
   background: var(--salt-primary-bg);
   box-shadow: var(--salt-shadow-primary);
-  color: #ffffff;
+  color: var(--salt-primary-fg);
 }
 
 .otp-chip-inline.copied {
@@ -3244,10 +3244,10 @@ fieldset {
 .salt-checkbox {
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: 6px;
   border: 1.75px solid var(--salt-stroke-strong);
   background: var(--salt-sub-bg);
-  color: #ffffff;
+  color: var(--salt-primary-fg);
   display: grid;
   place-items: center;
   transition:
@@ -3259,13 +3259,113 @@ fieldset {
 .salt-checkbox.sm {
   width: 16px;
   height: 16px;
+  border-radius: 5px;
 }
 
 .salt-checkbox.on {
-  border-color: var(--salt-highlight);
+  border-color: var(--salt-primary-bg);
   background: var(--salt-primary-bg);
-  box-shadow: 0 2px 6px rgba(4, 112, 230, 0.3);
-  transform: scale(1.04);
+  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.22);
+  transform: scale(1.03);
+}
+
+/* Starred indicators & button */
+.star-indicator {
+  color: var(--salt-star);
+  flex: none;
+}
+
+.quick-icon-btn.starred,
+.star-btn.starred {
+  color: var(--salt-star);
+}
+
+.star-btn {
+  width: 29px;
+  padding: 0 !important;
+}
+
+/* Compact Emoji Picker Popover */
+.emoji-trigger {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--salt-radius-btn);
+  color: var(--salt-sub-text);
+}
+
+.emoji-trigger.active {
+  background: var(--salt-sub-bg-hover);
+  color: var(--salt-text);
+}
+
+.emoji-pop {
+  position: fixed;
+  z-index: 95;
+  width: 264px;
+  padding: 7px;
+  border-radius: var(--salt-radius-card);
+  border: 1px solid var(--salt-popup-border);
+  background: var(--salt-popup-solid);
+  box-shadow: var(--salt-shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emoji-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--salt-divider);
+}
+
+.emoji-tab {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.emoji-tab:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.emoji-tab.active {
+  background: var(--salt-chip-bg);
+  box-shadow: none;
+  color: var(--salt-text);
+  font-weight: 600;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+}
+
+.emoji-cell {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.emoji-cell:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  transform: scale(1.14);
 }
 
 .mail-row.checked,

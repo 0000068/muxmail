@@ -19,6 +19,7 @@ import {
   selected,
   selectRelative,
   toggleCheckAllVisible,
+  toggleStar,
 } from "./stores/app";
 import type {
   Filter,
@@ -136,6 +137,9 @@ function keys(e: KeyboardEvent) {
   } else if (e.key.toLowerCase() === "r" && selected.value?.source === "cloud") {
     e.preventDefault();
     reader.value?.focusQuickReply();
+  } else if (e.key.toLowerCase() === "s" && selected.value) {
+    e.preventDefault();
+    toggleStar(selected.value);
   } else if (e.key.toLowerCase() === "u") {
     e.preventDefault();
     s.unreadOnly = !s.unreadOnly;

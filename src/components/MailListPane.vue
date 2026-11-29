@@ -22,6 +22,7 @@ import {
   destroy,
   exitBatchMode,
   forwardMail,
+  isStarred,
   mark,
   markAllVisibleRead,
   openSettings,
@@ -32,6 +33,7 @@ import {
   toggleBatchMode,
   toggleCheckAllVisible,
   toggleCheckMail,
+  toggleStar,
   visible,
   visibleUnreadCount,
 } from "../stores/app";
@@ -89,6 +91,7 @@ const checkedUnreadCount = computed(
 
 const scopeTitle = computed(() => {
   if (s.filter === "all") return "全部收件箱";
+  if (s.filter === "starred") return "收藏夹";
   if (s.filter === "cloud") {
     if (s.kind === 1) return "已发送";
     if (s.account !== null) {
@@ -470,6 +473,12 @@ async function finish() {
                     copiedCodeKey === keyOf(m) ? "已复制" : codeOf(m)
                   }}</span>
                 </button>
+                <Icon
+                  v-if="isStarred(m)"
+                  name="star-filled"
+                  :size="11"
+                  class="star-indicator"
+                />
                 <i v-if="m.unread" class="unread-dot" />
               </span>
             </span>
@@ -487,6 +496,16 @@ async function finish() {
           </span>
 
           <span v-if="!s.batchMode" class="row-quick-actions" @click.stop>
+            <button
+              type="button"
+              class="quick-icon-btn"
+              :class="{ starred: isStarred(m) }"
+              :title="isStarred(m) ? '取消收藏 (S)' : '收藏邮件 (S)'"
+              :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
+              @click="toggleStar(m)"
+            >
+              <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="13" />
+            </button>
             <button
               v-if="m.unread"
               type="button"
@@ -514,11 +533,13 @@ async function finish() {
         <Icon name="inbox" :size="24" />
         <span>
           {{
-            s.unreadOnly
-              ? "没有未读邮件"
-              : s.search
-                ? "没有匹配的邮件"
-                : "暂无邮件"
+            s.filter === "starred" && !s.search && !s.unreadOnly
+              ? "暂无收藏邮件"
+              : s.unreadOnly
+                ? "没有未读邮件"
+                : s.search
+                  ? "没有匹配的邮件"
+                  : "暂无邮件"
           }}
         </span>
         <button
@@ -583,6 +604,25 @@ async function finish() {
           >
             <Icon name="forward" :size="14" />
             <span>转发邮件</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="
+              toggleStar(ctxMail.mail);
+              ctxMail = null;
+            "
+          >
+            <Icon
+              :name="isStarred(ctxMail.mail) ? 'star-filled' : 'star'"
+              :size="14"
+              :style="
+                isStarred(ctxMail.mail)
+                  ? { color: 'var(--salt-star)' }
+                  : undefined
+              "
+            />
+            <span>{{ isStarred(ctxMail.mail) ? "取消收藏" : "收藏邮件" }}</span>
           </button>
           <button
             v-if="ctxMail.mail.unread"

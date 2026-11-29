@@ -1,6 +1,6 @@
 export type Theme = "system" | "light" | "dark";
 export type Source = "cloud" | "temp";
-export type Filter = Source | "all";
+export type Filter = Source | "all" | "starred";
 export interface Preferences {
   theme: Theme;
   closeToTray: boolean;

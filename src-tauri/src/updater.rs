@@ -369,12 +369,15 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err(msg.into());
     }
 
-    emit_progress(app, "launching", downloaded, total, "校验通过，正在启动安装向导…");
-    Command::new(&dest)
-        .spawn()
-        .map_err(|e| format!("无法启动安装向导：{e}"))?;
-
+    emit_progress(app, "launching", downloaded, total, "校验通过，正在无损更新并自动重启…");
     let _ = app.save_window_state(geometry_flags());
+    Command::new(&dest)
+        // Passive in-place NSIS update: skip uninstall (preserves AppData/config/cache/autostart)
+        // and automatically relaunch MuxMail after replacing binaries.
+        .args(["/P", "/UPDATE", "/R"])
+        .spawn()
+        .map_err(|e| format!("无法启动更新安装程序：{e}"))?;
+
     app.exit(0);
     Ok(())
 }

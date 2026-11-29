@@ -18,7 +18,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.1.1";
 
 const defaults: PublicConfig = {
   theme: "system",

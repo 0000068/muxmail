@@ -476,7 +476,7 @@ function clear() {
                       </span>
                     </strong>
                     <small>
-                      支持 SHA-256 完整性校验后一键拉起安装器原地升级
+                      SHA-256 校验后自动无损原地升级并重启（保留全部配置、账号与缓存）
                     </small>
                   </div>
                   <div class="row">

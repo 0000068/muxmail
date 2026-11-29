@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   avatarStyle,
   codeOf,
@@ -14,25 +14,41 @@ import {
 import {
   s,
   action,
+  batchDelete,
+  batchMarkRead,
+  checkedMails,
   copy,
+  copyJwt,
+  destroy,
+  exitBatchMode,
+  forwardMail,
   mark,
+  markAllVisibleRead,
   openSettings,
   prefs,
   refresh,
   remove,
   searchHistory,
+  toggleBatchMode,
+  toggleCheckAllVisible,
+  toggleCheckMail,
   visible,
+  visibleUnreadCount,
 } from "../stores/app";
+import type { UnifiedMail } from "../types/mail";
 import Icon from "./Icon.vue";
+
+const emit = defineEmits<{ quickReply: [] }>();
 
 const searchBox = ref<HTMLInputElement>();
 const listRef = ref<HTMLElement>();
 const copiedCodeKey = ref("");
 const copiedTempHeader = ref(false);
+const ctxMail = ref<{ mail: UnifiedMail; x: number; y: number } | null>(null);
 let codeTimer: ReturnType<typeof setTimeout> | undefined;
 let hdrTimer: ReturnType<typeof setTimeout> | undefined;
 
-async function copyRowCode(m: (typeof visible.value)[number]) {
+async function copyRowCode(m: UnifiedMail) {
   const c = codeOf(m);
   if (!c) return;
   await copy(c);
@@ -53,6 +69,24 @@ async function copyCurrentTemp() {
   }, 1500);
 }
 
+const lastSyncText = computed(() => {
+  if (!s.lastSyncedAt) return "同步刷新邮件 (Ctrl+R)";
+  const d = new Date(s.lastSyncedAt);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `上次同步 ${hh}:${mm} · 点击刷新 (Ctrl+R)`;
+});
+
+const allVisibleChecked = computed(
+  () =>
+    visible.value.length > 0 &&
+    visible.value.every((m) => s.checkedKeys.includes(keyOf(m))),
+);
+
+const checkedUnreadCount = computed(
+  () => checkedMails.value.filter((m) => m.unread).length,
+);
+
 const scopeTitle = computed(() => {
   if (s.filter === "all") return "全部收件箱";
   if (s.filter === "cloud") {
@@ -70,6 +104,41 @@ const scopeTitle = computed(() => {
 const errorRows = computed(() =>
   keyedRows(s.errors, (e) => JSON.stringify([e.source, e.address, e.message])),
 );
+
+function onRowClick(e: MouseEvent, m: UnifiedMail) {
+  const k = keyOf(m);
+  if (s.batchMode || e.ctrlKey || e.metaKey || e.shiftKey) {
+    toggleCheckMail(k, e.shiftKey);
+    return;
+  }
+  s.selected = k;
+}
+
+function openMailContext(e: MouseEvent, mail: UnifiedMail) {
+  const x = Math.min(e.clientX, window.innerWidth - 216);
+  const y = Math.min(e.clientY, window.innerHeight - 280);
+  ctxMail.value = { mail, x, y };
+}
+
+function ctxReply(mail: UnifiedMail) {
+  ctxMail.value = null;
+  s.selected = keyOf(mail);
+  void nextTick(() => emit("quickReply"));
+}
+
+function ctxForward(mail: UnifiedMail) {
+  ctxMail.value = null;
+  forwardMail(mail);
+}
+
+function onDocDown(e: MouseEvent) {
+  if (ctxMail.value && !(e.target as HTMLElement)?.closest?.(".ctx-menu")) {
+    ctxMail.value = null;
+  }
+}
+
+onMounted(() => document.addEventListener("mousedown", onDocDown));
+onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
 
 function scrollSelectedIntoView() {
   void nextTick(() => {
@@ -125,23 +194,66 @@ async function finish() {
             {{ visible.length }}
           </span>
         </div>
-        <div class="row" style="gap: 4px; flex: none">
+        <div class="row" style="gap: 2px; flex: none">
+          <template v-if="s.filter === 'temp' && s.address">
+            <button
+              type="button"
+              class="icon-btn list-tool-btn"
+              title="复制当前临时地址"
+              aria-label="复制当前临时地址"
+              @click="copyCurrentTemp"
+            >
+              <Icon :name="copiedTempHeader ? 'check' : 'copy'" :size="14" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn list-tool-btn"
+              title="复制凭证 (JWT)"
+              aria-label="复制凭证"
+              @click="copyJwt(s.address)"
+            >
+              <Icon name="key" :size="13" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn list-tool-btn danger-hover"
+              title="销毁此临时邮箱"
+              aria-label="销毁此临时邮箱"
+              @click="destroy(s.address)"
+            >
+              <Icon name="trash" :size="13" />
+            </button>
+          </template>
+
           <button
-            v-if="s.filter === 'temp' && s.address"
+            v-if="visibleUnreadCount > 0 && !s.batchMode"
             type="button"
-            class="icon-btn"
-            style="width: 28px; height: 28px"
-            title="复制当前临时地址"
-            aria-label="复制当前临时地址"
-            @click="copyCurrentTemp"
+            class="icon-btn list-tool-btn"
+            :disabled="s.batchBusy"
+            :title="`将当前列表 ${visibleUnreadCount} 封未读全部标为已读`"
+            aria-label="全部标为已读"
+            @click="markAllVisibleRead"
           >
-            <Icon :name="copiedTempHeader ? 'check' : 'copy'" :size="14" />
+            <Icon name="check-double" :size="15" />
           </button>
+
+          <button
+            v-if="visible.length > 0 || s.batchMode"
+            type="button"
+            class="icon-btn list-tool-btn"
+            :class="{ active: s.batchMode }"
+            :title="s.batchMode ? '退出批量管理 (Esc)' : '批量管理邮件（支持 Ctrl/Shift 多选）'"
+            aria-label="批量管理"
+            :aria-pressed="s.batchMode"
+            @click="toggleBatchMode"
+          >
+            <Icon name="check-square" :size="14" />
+          </button>
+
           <button
             type="button"
-            class="icon-btn"
-            style="width: 28px; height: 28px"
-            title="同步刷新邮件 (Ctrl+R)"
+            class="icon-btn list-tool-btn"
+            :title="lastSyncText"
             aria-label="同步刷新邮件"
             :disabled="s.loading"
             @click="refresh()"
@@ -180,6 +292,68 @@ async function finish() {
         >
           未读
         </button>
+        <button
+          type="button"
+          class="sort-toggle-btn"
+          :class="{ active: s.sortAsc }"
+          :title="s.sortAsc ? '当前：最早优先（点击切最新优先）' : '当前：最新优先（点击切最早优先）'"
+          aria-label="切换排序顺序"
+          @click="s.sortAsc = !s.sortAsc"
+        >
+          <Icon :name="s.sortAsc ? 'sort-asc' : 'sort-desc'" :size="13" />
+        </button>
+      </div>
+
+      <div
+        v-if="s.batchMode"
+        class="batch-bar tab-pane-enter"
+        role="toolbar"
+        aria-label="批量操作栏"
+      >
+        <button
+          type="button"
+          class="ghost batch-sel-btn"
+          @click="toggleCheckAllVisible"
+        >
+          <span class="salt-checkbox sm" :class="{ on: allVisibleChecked }">
+            <Icon v-if="allVisibleChecked" name="check" :size="10" />
+          </span>
+          <span>{{ allVisibleChecked ? "取消" : "全选" }}</span>
+          <span class="batch-num tabular">{{ checkedMails.length }}</span>
+        </button>
+
+        <div class="row" style="gap: 4px">
+          <button
+            type="button"
+            class="tonal batch-act-btn"
+            :disabled="s.batchBusy || checkedUnreadCount === 0"
+            title="将选中邮件标为已读"
+            @click="batchMarkRead()"
+          >
+            <Icon name="check" :size="13" />
+            <span>已读</span>
+          </button>
+          <button
+            type="button"
+            class="danger-btn batch-act-btn"
+            :disabled="s.batchBusy || checkedMails.length === 0"
+            title="批量删除选中邮件"
+            @click="batchDelete"
+          >
+            <Icon name="trash" :size="13" />
+            <span>删除</span>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            style="width: 26px; height: 26px"
+            title="退出批量管理 (Esc)"
+            aria-label="退出批量管理"
+            @click="exitBatchMode"
+          >
+            <Icon name="close" :size="13" />
+          </button>
+        </div>
       </div>
     </div>
 
@@ -235,12 +409,34 @@ async function finish() {
           role="button"
           tabindex="0"
           class="mail-row"
-          :class="{ selected: s.selected === keyOf(m), unread: m.unread }"
-          @click="s.selected = keyOf(m)"
-          @keydown.enter.prevent="s.selected = keyOf(m)"
-          @keydown.space.prevent="s.selected = keyOf(m)"
+          :class="{
+            selected: !s.batchMode && s.selected === keyOf(m),
+            checked: s.batchMode && s.checkedKeys.includes(keyOf(m)),
+            unread: m.unread,
+          }"
+          @click="onRowClick($event, m)"
+          @contextmenu.prevent="openMailContext($event, m)"
+          @keydown.enter.prevent="
+            s.batchMode ? toggleCheckMail(keyOf(m)) : (s.selected = keyOf(m))
+          "
+          @keydown.space.prevent="
+            s.batchMode ? toggleCheckMail(keyOf(m)) : (s.selected = keyOf(m))
+          "
         >
+          <span v-if="s.batchMode" class="batch-check-slot" aria-hidden="true">
+            <span
+              class="salt-checkbox"
+              :class="{ on: s.checkedKeys.includes(keyOf(m)) }"
+            >
+              <Icon
+                v-if="s.checkedKeys.includes(keyOf(m))"
+                name="check"
+                :size="12"
+              />
+            </span>
+          </span>
           <span
+            v-else
             class="avatar"
             :style="avatarStyle(sender(m), m.source === 'temp')"
           >
@@ -249,6 +445,7 @@ async function finish() {
               <Icon name="bolt" :size="10" />
             </span>
           </span>
+
           <span class="mail-lines">
             <span class="mail-top">
               <span class="mail-sender">{{ sender(m) }}</span>
@@ -288,7 +485,8 @@ async function finish() {
               }}</span>
             </span>
           </span>
-          <span class="row-quick-actions" @click.stop>
+
+          <span v-if="!s.batchMode" class="row-quick-actions" @click.stop>
             <button
               v-if="m.unread"
               type="button"
@@ -347,6 +545,95 @@ async function finish() {
         {{ s.loading ? "加载中…" : "加载更多历史邮件" }}
       </button>
     </div>
+
+    <Teleport to="body">
+      <Transition name="pop">
+        <div
+          v-if="ctxMail"
+          class="ctx-menu"
+          :style="{ left: ctxMail.x + 'px', top: ctxMail.y + 'px' }"
+          role="menu"
+        >
+          <button
+            v-if="codeOf(ctxMail.mail)"
+            type="button"
+            class="pop-menu-item"
+            @click="
+              copyRowCode(ctxMail.mail);
+              ctxMail = null;
+            "
+          >
+            <Icon name="key" :size="14" />
+            <span>复制验证码 {{ codeOf(ctxMail.mail) }}</span>
+          </button>
+          <button
+            v-if="ctxMail.mail.source === 'cloud'"
+            type="button"
+            class="pop-menu-item"
+            @click="ctxReply(ctxMail.mail)"
+          >
+            <Icon name="send" :size="14" />
+            <span>快速回复</span>
+          </button>
+          <button
+            v-if="ctxMail.mail.source === 'cloud'"
+            type="button"
+            class="pop-menu-item"
+            @click="ctxForward(ctxMail.mail)"
+          >
+            <Icon name="forward" :size="14" />
+            <span>转发邮件</span>
+          </button>
+          <button
+            v-if="ctxMail.mail.unread"
+            type="button"
+            class="pop-menu-item"
+            @click="
+              mark(ctxMail.mail);
+              ctxMail = null;
+            "
+          >
+            <Icon name="check" :size="14" />
+            <span>标记已读</span>
+          </button>
+          <button
+            v-if="ctxMail.mail.senderAddress"
+            type="button"
+            class="pop-menu-item"
+            @click="
+              copy(ctxMail.mail.senderAddress);
+              ctxMail = null;
+            "
+          >
+            <Icon name="copy" :size="14" />
+            <span>复制发件人地址</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="
+              toggleCheckMail(keyOf(ctxMail.mail));
+              ctxMail = null;
+            "
+          >
+            <Icon name="check-square" :size="14" />
+            <span>批量选择此邮件</span>
+          </button>
+          <span class="menu-sep" />
+          <button
+            type="button"
+            class="pop-menu-item danger"
+            @click="
+              remove(ctxMail.mail);
+              ctxMail = null;
+            "
+          >
+            <Icon name="trash" :size="14" />
+            <span>删除邮件</span>
+          </button>
+        </div>
+      </Transition>
+    </Teleport>
 
     <div
       class="resize-handle"

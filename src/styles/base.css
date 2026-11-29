@@ -3194,6 +3194,159 @@ fieldset {
   color: var(--salt-success);
 }
 
+/* v1.4 Batch management, sort toggle, context menus & details */
+.list-tool-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.list-tool-btn.active {
+  background: var(--salt-highlight-soft);
+  color: var(--salt-highlight-text);
+}
+
+.list-tool-btn.danger-hover:hover:not(:disabled) {
+  background: var(--salt-danger-soft);
+  color: var(--salt-danger);
+}
+
+.sort-toggle-btn {
+  width: 24px;
+  height: 23px;
+  padding: 0;
+  flex: none;
+  border-radius: var(--salt-radius-pill);
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+}
+
+.sort-toggle-btn:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.sort-toggle-btn.active {
+  background: var(--salt-highlight-soft);
+  color: var(--salt-highlight-text);
+}
+
+.batch-check-slot {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.salt-checkbox {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.75px solid var(--salt-stroke-strong);
+  background: var(--salt-sub-bg);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  transition:
+    background 0.18s var(--ease-spring),
+    border-color 0.18s ease,
+    transform 0.2s var(--ease-bounce);
+}
+
+.salt-checkbox.sm {
+  width: 16px;
+  height: 16px;
+}
+
+.salt-checkbox.on {
+  border-color: var(--salt-highlight);
+  background: var(--salt-primary-bg);
+  box-shadow: 0 2px 6px rgba(4, 112, 230, 0.3);
+  transform: scale(1.04);
+}
+
+.mail-row.checked,
+.mail-row.checked:hover {
+  background: var(--salt-selected);
+  box-shadow: var(--salt-shadow-selected);
+}
+
+.batch-bar {
+  margin: 2px 0 1px;
+  padding: 5px 6px 5px 5px;
+  border-radius: 10px;
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.batch-sel-btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 6px;
+  color: var(--salt-text);
+}
+
+.batch-num {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-highlight-soft);
+  color: var(--salt-highlight-text);
+  font-size: 11px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.batch-act-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ctx-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 186px;
+  padding: 5px;
+  border-radius: var(--salt-radius-card);
+  background: var(--salt-popup);
+  backdrop-filter: blur(24px) saturate(1.3);
+  box-shadow: var(--salt-shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top left;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--salt-divider);
+}
+
+.pop-menu-item.danger {
+  color: var(--salt-danger);
+}
+
+.pop-menu-item.danger .icon {
+  color: var(--salt-danger);
+}
+
+.pop-menu-item.danger:hover:not(:disabled) {
+  background: var(--salt-danger-soft);
+}
+
 @media (max-width: 640px) {
   .guide-compare,
   .guide-kbd-grid {

@@ -6,6 +6,7 @@ import { api } from "./api/ipc";
 import {
   action,
   confirmAction,
+  exitBatchMode,
   filter,
   init,
   mark,
@@ -17,6 +18,7 @@ import {
   s,
   selected,
   selectRelative,
+  toggleCheckAllVisible,
 } from "./stores/app";
 import type {
   Filter,
@@ -58,6 +60,7 @@ function keys(e: KeyboardEvent) {
     else if (s.compose) requestCloseCompose();
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
+    else if (s.batchMode) exitBatchMode();
     else if (s.search) s.search = "";
     else if (isTauri()) void action(api.hide);
     return;
@@ -90,6 +93,11 @@ function keys(e: KeyboardEvent) {
       )
     )
       return;
+    if (key === "a" && s.batchMode) {
+      e.preventDefault();
+      toggleCheckAllVisible();
+      return;
+    }
     if (key === "r") {
       e.preventDefault();
       void refresh();
@@ -194,7 +202,7 @@ onBeforeUnmount(() => {
     />
     <main v-else-if="s.ready" key="workspace" class="workspace">
       <NavRail />
-      <MailListPane ref="list" />
+      <MailListPane ref="list" @quick-reply="reader?.focusQuickReply()" />
       <MailReaderPane ref="reader" @shortcut="keys" />
     </main>
   </Transition>

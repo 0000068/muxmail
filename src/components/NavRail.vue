@@ -4,11 +4,11 @@ import {
   copy,
   copyJwt,
   destroy,
+  destroyAllTempMailboxes,
   filter,
   makeBox,
   open,
   openCompose,
-  openGuide,
   openSettings,
   s,
   unreadCounts,
@@ -17,6 +17,7 @@ import Icon from "./Icon.vue";
 
 const tempWrapRef = ref<HTMLElement>();
 const copiedBox = ref("");
+const ctxBox = ref<{ addr: string; x: number; y: number } | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 function shortPrefix(email: string): string {
@@ -30,6 +31,7 @@ function shortDomain(email: string): string {
 }
 
 async function copyBoxAddr(addr: string) {
+  ctxBox.value = null;
   await copy(addr);
   copiedBox.value = addr;
   clearTimeout(copyTimer);
@@ -43,6 +45,13 @@ function openTempDialog(mode: "create" | "import") {
   s.boxDialog = mode;
 }
 
+function openBoxContext(e: MouseEvent, addr: string) {
+  s.menu = false;
+  const x = Math.min(e.clientX, window.innerWidth - 196);
+  const y = Math.min(e.clientY, window.innerHeight - 140);
+  ctxBox.value = { addr, x, y };
+}
+
 function onDocDown(e: MouseEvent) {
   if (
     s.menu &&
@@ -50,6 +59,9 @@ function onDocDown(e: MouseEvent) {
     !tempWrapRef.value.contains(e.target as Node)
   ) {
     s.menu = false;
+  }
+  if (ctxBox.value && !(e.target as HTMLElement)?.closest?.(".ctx-menu")) {
+    ctxBox.value = null;
   }
 }
 
@@ -160,10 +172,18 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                 <small>{{ shortDomain(a.email) }}</small>
               </span>
               <span
-                v-if="s.accounts.length === 1 && unreadCounts.cloud > 0"
+                v-if="
+                  (s.accounts.length === 1
+                    ? unreadCounts.cloud
+                    : unreadCounts.byAccount[a.accountId] || 0) > 0
+                "
                 class="rail-badge subtle"
               >
-                {{ unreadCounts.cloud > 99 ? "99+" : unreadCounts.cloud }}
+                {{
+                  s.accounts.length === 1
+                    ? unreadCounts.cloud
+                    : unreadCounts.byAccount[a.accountId]
+                }}
               </span>
             </button>
           </template>
@@ -278,6 +298,22 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                     <Icon name="import" :size="14" />
                     <span>粘贴凭证 (JWT) 导入</span>
                   </button>
+                  <template v-if="s.cfg.tempMail.mailboxes.length >= 2">
+                    <span class="menu-sep" />
+                    <button
+                      type="button"
+                      class="pop-menu-item danger"
+                      @click="
+                        s.menu = false;
+                        destroyAllTempMailboxes();
+                      "
+                    >
+                      <Icon name="trash" :size="14" />
+                      <span>
+                        清空全部临时邮箱 ({{ s.cfg.tempMail.mailboxes.length }})
+                      </span>
+                    </button>
+                  </template>
                 </div>
               </Transition>
             </div>
@@ -304,6 +340,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                 active: s.filter === 'temp' && s.address === b.address,
                 invalid: b.invalid,
               }"
+              @contextmenu.prevent="openBoxContext($event, b.address)"
             >
               <button
                 type="button"
@@ -315,6 +352,12 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                 <span class="rail-label rail-addr">
                   <b>{{ shortPrefix(b.address) }}</b>
                   <small>{{ shortDomain(b.address) }}</small>
+                </span>
+                <span
+                  v-if="(unreadCounts.byTemp[b.address] || 0) > 0"
+                  class="rail-badge subtle"
+                >
+                  {{ unreadCounts.byTemp[b.address] }}
                 </span>
               </button>
               <span class="rail-temp-acts">
@@ -375,12 +418,56 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         <button
           type="button"
           class="rail-foot-btn"
-          @click="openGuide('start')"
+          @click="openSettings(s.updateInfo?.hasUpdate ? 'about' : undefined)"
         >
-          <Icon name="book" :size="14" />
-          <span>使用与自建指南</span>
+          <Icon name="settings" :size="14" />
+          <span>设置</span>
+          <i v-if="s.updateInfo?.hasUpdate" class="settings-nav-dot" />
         </button>
       </footer>
     </div>
+
+    <Teleport to="body">
+      <Transition name="pop">
+        <div
+          v-if="ctxBox"
+          class="ctx-menu"
+          :style="{ left: ctxBox.x + 'px', top: ctxBox.y + 'px' }"
+          role="menu"
+        >
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="copyBoxAddr(ctxBox.addr)"
+          >
+            <Icon name="copy" :size="14" />
+            <span>复制邮箱地址</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="
+              copyJwt(ctxBox.addr);
+              ctxBox = null;
+            "
+          >
+            <Icon name="key" :size="14" />
+            <span>复制凭证 (JWT)</span>
+          </button>
+          <span class="menu-sep" />
+          <button
+            type="button"
+            class="pop-menu-item danger"
+            @click="
+              destroy(ctxBox.addr);
+              ctxBox = null;
+            "
+          >
+            <Icon name="trash" :size="14" />
+            <span>销毁此临时邮箱</span>
+          </button>
+        </div>
+      </Transition>
+    </Teleport>
   </aside>
 </template>

@@ -42,7 +42,12 @@ export type IconName =
   | "book"
   | "cloud-off"
   | "arrow-up-circle"
-  | "sidebar";
+  | "sidebar"
+  | "check-square"
+  | "check-double"
+  | "forward"
+  | "sort-desc"
+  | "sort-asc";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -216,6 +221,26 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     <template v-else-if="name === 'sidebar'">
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
       <path d="M9 4v16" />
+    </template>
+    <template v-else-if="name === 'check-square'">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" />
+      <path d="m8 12.2 2.8 2.8 5.2-5.5" />
+    </template>
+    <template v-else-if="name === 'check-double'">
+      <path d="m2.5 12.5 4 4L16 7" />
+      <path d="m11.5 16.5 9.5-9.5" />
+    </template>
+    <template v-else-if="name === 'forward'">
+      <path d="m15 6 6 5.5-6 5.5" />
+      <path d="M21 11.5H10a6 6 0 0 0-6 6V19" />
+    </template>
+    <template v-else-if="name === 'sort-desc'">
+      <path d="M4 7h10M4 12h7M4 17h4" />
+      <path d="M17 6v12m0 0-3-3m3 3 3-3" />
+    </template>
+    <template v-else-if="name === 'sort-asc'">
+      <path d="M4 7h10M4 12h7M4 17h4" />
+      <path d="M17 18V6m0 0-3 3m3-3 3 3" />
     </template>
   </svg>
 </template>

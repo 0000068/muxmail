@@ -8,6 +8,7 @@ import {
   copy,
   copyJwt,
   destroy,
+  forwardMail,
   mark,
   notify,
   open,
@@ -23,6 +24,7 @@ import {
   formatBytes,
   keyedRows,
   keyOf,
+  preview,
   safeLink,
   sender,
   senderInitial,
@@ -43,7 +45,9 @@ const attachments = computed(() =>
 );
 
 const forceLightPaper = ref(false);
-const copiedField = ref<"" | "code" | "sender" | "recipient" | "tempAddr" | "jwt">("");
+const copiedField = ref<
+  "" | "code" | "sender" | "recipient" | "tempAddr" | "jwt" | "body" | "link"
+>("");
 const quickText = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -104,12 +108,29 @@ watch(
   },
 );
 
-function flashCopied(field: "code" | "sender" | "recipient" | "tempAddr" | "jwt") {
+function flashCopied(
+  field: "code" | "sender" | "recipient" | "tempAddr" | "jwt" | "body" | "link",
+) {
   copiedField.value = field;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
     copiedField.value = "";
   }, 1600);
+}
+
+async function copyBody() {
+  const mail = m.value;
+  if (!mail) return;
+  const text = (mail.text || preview(mail) || mail.subject || "").trim();
+  if (!text) return;
+  await copy(text);
+  flashCopied("body");
+}
+
+async function copyVerifyLink() {
+  if (!verificationLink.value) return;
+  await copy(verificationLink.value);
+  flashCopied("link");
 }
 
 async function copySender(addr: string) {
@@ -240,6 +261,28 @@ function onQuickKeydown(e: KeyboardEvent) {
                   <span>回复</span>
                 </button>
                 <button
+                  v-if="m.source === 'cloud'"
+                  type="button"
+                  class="ghost"
+                  title="转发此邮件"
+                  @click="forwardMail(m)"
+                >
+                  <Icon name="forward" :size="14" />
+                  <span>转发</span>
+                </button>
+                <button
+                  type="button"
+                  class="ghost"
+                  title="复制邮件纯文本正文"
+                  @click="copyBody"
+                >
+                  <Icon
+                    :name="copiedField === 'body' ? 'check' : 'copy'"
+                    :size="13"
+                  />
+                  <span>{{ copiedField === "body" ? "已复制" : "复制" }}</span>
+                </button>
+                <button
                   v-if="s.resolvedTheme === 'dark' && m.html"
                   type="button"
                   class="ghost"
@@ -251,7 +294,7 @@ function onQuickKeydown(e: KeyboardEvent) {
                   @click="forceLightPaper = !forceLightPaper"
                 >
                   <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="14" />
-                  <span>{{ forceLightPaper ? "暗色背景" : "原样白底" }}</span>
+                  <span>{{ forceLightPaper ? "暗色" : "白底" }}</span>
                 </button>
                 <button
                   v-if="m.unread"
@@ -341,14 +384,27 @@ function onQuickKeydown(e: KeyboardEvent) {
                 {{ verificationLink }}
               </small>
             </div>
-            <button
-              type="button"
-              class="tonal"
-              @click="open(verificationLink)"
-            >
-              <span>在浏览器打开</span>
-              <Icon name="external" :size="13" />
-            </button>
+            <div class="row" style="gap: 6px; flex: none">
+              <button
+                type="button"
+                class="ghost"
+                @click="copyVerifyLink"
+              >
+                <Icon
+                  :name="copiedField === 'link' ? 'check' : 'copy'"
+                  :size="13"
+                />
+                <span>{{ copiedField === "link" ? "已复制" : "复制" }}</span>
+              </button>
+              <button
+                type="button"
+                class="tonal"
+                @click="open(verificationLink)"
+              >
+                <span>在浏览器打开</span>
+                <Icon name="external" :size="13" />
+              </button>
+            </div>
           </div>
 
           <MessageBody

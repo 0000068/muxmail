@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import {
   action,
+  openGuide,
   openSettings,
   s,
   toggleDnd,
@@ -128,14 +129,10 @@ const statusTooltip = computed(() => {
       </button>
       <button
         class="titlebar-tool"
-        :title="
-          s.updateInfo?.hasUpdate ? '设置（发现新版本可更新）' : '打开设置'
-        "
-        aria-label="打开设置"
-        @click="openSettings(s.updateInfo?.hasUpdate ? 'about' : undefined)"
+        aria-label="使用与自建指南"
+        @click="openGuide('start')"
       >
-        <Icon name="settings" :size="14" />
-        <i v-if="s.updateInfo?.hasUpdate" class="tool-badge-dot" />
+        <Icon name="book" :size="14" />
       </button>
     </div>
     <span class="titlebar-sep" aria-hidden="true" />

@@ -18,7 +18,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.3.0";
+export const APP_VERSION = "1.4.0";
 
 export type SettingsTab = "connections" | "sync" | "appearance" | "about";
 
@@ -64,6 +64,11 @@ export const s = reactive({
   search: "",
   serverSearch: "",
   unreadOnly: false,
+  sortAsc: false,
+  lastSyncedAt: 0,
+  batchMode: false,
+  checkedKeys: [] as string[],
+  batchBusy: false,
   selected: "",
   cursor: 0,
   more: false,
@@ -284,6 +289,8 @@ export function resetList() {
   s.kind = 0;
   s.search = "";
   s.serverSearch = "";
+  s.batchMode = false;
+  s.checkedKeys = [];
   localRead.clear();
   searchSeed = [];
 }
@@ -347,6 +354,7 @@ export async function refresh(append = false) {
       (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
     );
     s.usingCache = allConnectedFailed && s.mails.length > 0;
+    if (!allConnectedFailed) s.lastSyncedAt = Date.now();
     if (!append || !cloudFailed) {
       if (!cloudFailed) s.accounts = res.cloudAccounts;
       s.cursor = res.cloudCursorId;
@@ -395,14 +403,15 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
   s.usingCache = false;
+  s.lastSyncedAt = Date.now();
   if (incoming.some((m) => m.source === "cloud")) {
     s.total += incoming.filter((m) => m.source === "cloud").length;
   }
   void refreshCacheStats();
 }
 
-export const visible = computed(() =>
-  s.mails.filter((m) => {
+export const visible = computed(() => {
+  const list = s.mails.filter((m) => {
     if (s.unreadOnly && !m.unread) return false;
     if (s.filter !== "all" && s.filter !== m.source) return false;
     if (s.filter === "temp" && s.address && s.address !== m.tempAddress)
@@ -419,8 +428,19 @@ export const visible = computed(() =>
         codeOf(m),
       ].some((x) => x.toLocaleLowerCase().includes(q))
     );
-  }),
+  });
+  return s.sortAsc ? [...list].reverse() : list;
+});
+
+export const visibleUnreadCount = computed(
+  () => visible.value.filter((m) => m.unread).length,
 );
+
+export const checkedMails = computed(() => {
+  if (!s.checkedKeys.length) return [];
+  const set = new Set(s.checkedKeys);
+  return visible.value.filter((m) => set.has(keyOf(m)));
+});
 
 export const selected = computed(() =>
   visible.value.find((m) => keyOf(m) === s.selected),
@@ -451,12 +471,23 @@ watch(
 export const unreadCounts = computed(() => {
   let cloud = 0,
     temp = 0;
+  const byAccount: Record<number, number> = {};
+  const byTemp: Record<string, number> = {};
   for (const m of s.mails) {
     if (!m.unread) continue;
-    if (m.source === "cloud") cloud++;
-    else temp++;
+    if (m.source === "cloud") {
+      cloud++;
+      if (m.accountId !== null) {
+        byAccount[m.accountId] = (byAccount[m.accountId] ?? 0) + 1;
+      }
+    } else {
+      temp++;
+      if (m.tempAddress) {
+        byTemp[m.tempAddress] = (byTemp[m.tempAddress] ?? 0) + 1;
+      }
+    }
   }
-  return { all: cloud + temp, cloud, temp };
+  return { all: cloud + temp, cloud, temp, byAccount, byTemp };
 });
 
 export function filter(
@@ -466,6 +497,8 @@ export function filter(
   kind: 0 | 1 = 0,
 ) {
   s.menu = false;
+  s.batchMode = false;
+  s.checkedKeys = [];
   if (
     (f === "cloud" && !s.cfg.cloudMail) ||
     (f === "temp" && !s.cfg.tempMail)
@@ -709,8 +742,188 @@ export function remove(m: UnifiedMail) {
     await api.delete(m.source, m.id, m.tempAddress);
     searchSeed = searchSeed.filter((row) => keyOf(row) !== targetKey);
     s.mails = s.mails.filter((row) => keyOf(row) !== targetKey);
+    s.checkedKeys = s.checkedKeys.filter((k) => k !== targetKey);
     s.selected = nextRow ? keyOf(nextRow) : "";
     notify("邮件已删除");
     void refresh();
+  });
+}
+
+let lastCheckedKey = "";
+
+export function toggleBatchMode() {
+  if (s.batchMode) {
+    exitBatchMode();
+  } else {
+    s.batchMode = true;
+    s.checkedKeys = [];
+    lastCheckedKey = "";
+  }
+}
+
+export function exitBatchMode() {
+  s.batchMode = false;
+  s.checkedKeys = [];
+  lastCheckedKey = "";
+}
+
+export function toggleCheckMail(key: string, range = false) {
+  if (!s.batchMode) s.batchMode = true;
+  const list = visible.value.map(keyOf);
+  if (range && lastCheckedKey && list.includes(lastCheckedKey)) {
+    const a = list.indexOf(lastCheckedKey);
+    const b = list.indexOf(key);
+    if (a !== -1 && b !== -1) {
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      const next = new Set(s.checkedKeys);
+      for (let i = lo; i <= hi; i++) next.add(list[i]);
+      s.checkedKeys = [...next];
+      lastCheckedKey = key;
+      return;
+    }
+  }
+  const idx = s.checkedKeys.indexOf(key);
+  if (idx >= 0) {
+    s.checkedKeys = s.checkedKeys.filter((k) => k !== key);
+  } else {
+    s.checkedKeys = [...s.checkedKeys, key];
+  }
+  lastCheckedKey = key;
+}
+
+export function toggleCheckAllVisible() {
+  const keys = visible.value.map(keyOf);
+  if (!keys.length) return;
+  const allSelected =
+    keys.length > 0 && keys.every((k) => s.checkedKeys.includes(k));
+  s.checkedKeys = allSelected ? [] : keys;
+}
+
+async function runChunked<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+) {
+  let ok = 0,
+    failed = 0;
+  for (let i = 0; i < items.length; i += concurrency) {
+    const chunk = items.slice(i, i + concurrency);
+    const results = await Promise.allSettled(chunk.map(worker));
+    for (const r of results) {
+      if (r.status === "fulfilled") ok++;
+      else failed++;
+    }
+  }
+  return { ok, failed };
+}
+
+export async function batchMarkRead(targets?: UnifiedMail[]) {
+  if (s.batchBusy) return;
+  const unread = (targets ?? checkedMails.value).filter((m) => m.unread);
+  if (!unread.length) {
+    notify("所选邮件均已读");
+    return;
+  }
+  s.batchBusy = true;
+  try {
+    const { ok, failed } = await runChunked(unread, 5, async (m) => {
+      await api.read(m.source, m.id, m.tempAddress);
+      m.unread = false;
+      if (m.source === "temp") localRead.add(keyOf(m));
+    });
+    if (failed === 0) notify(`已将 ${ok} 封邮件标为已读`);
+    else notify(`已标已读 ${ok} 封，${failed} 封失败`, "error");
+    if (!targets) exitBatchMode();
+  } finally {
+    s.batchBusy = false;
+  }
+}
+
+export function markAllVisibleRead() {
+  const unread = visible.value.filter((m) => m.unread);
+  if (!unread.length) return;
+  void batchMarkRead(unread);
+}
+
+export function batchDelete() {
+  const targets = checkedMails.value;
+  if (!targets.length || s.batchBusy) return;
+  ask(
+    `确认批量删除选中的 ${targets.length} 封邮件？此操作不可撤销。`,
+    async () => {
+      s.batchBusy = true;
+      const removed = new Set<string>();
+      try {
+        const { ok, failed } = await runChunked(targets, 5, async (m) => {
+          await api.delete(m.source, m.id, m.tempAddress);
+          removed.add(keyOf(m));
+        });
+        if (removed.size) {
+          searchSeed = searchSeed.filter((r) => !removed.has(keyOf(r)));
+          s.mails = s.mails.filter((r) => !removed.has(keyOf(r)));
+          if (removed.has(s.selected)) {
+            s.selected = visible.value[0] ? keyOf(visible.value[0]) : "";
+          }
+        }
+        exitBatchMode();
+        if (failed === 0) notify(`已删除 ${ok} 封邮件`);
+        else notify(`已删除 ${ok} 封，${failed} 封失败`, "error");
+        void refresh();
+      } finally {
+        s.batchBusy = false;
+      }
+    },
+  );
+}
+
+export function destroyAllTempMailboxes() {
+  const boxes = [...(s.cfg.tempMail?.mailboxes ?? [])];
+  if (!boxes.length || s.busy) return;
+  ask(
+    `销毁全部 ${boxes.length} 个本地临时邮箱？服务器上的邮箱和本地凭证将被全部移除。`,
+    async () => {
+      s.busy = true;
+      try {
+        const { ok, failed } = await runChunked(boxes, 4, async (b) => {
+          await api.destroy(b.address);
+        });
+        s.address = "";
+        await loadConfig();
+        await refresh();
+        if (failed === 0) notify(`已销毁全部 ${ok} 个临时邮箱`);
+        else notify(`已销毁 ${ok} 个，${failed} 个失败`, "error");
+      } finally {
+        s.busy = false;
+      }
+    },
+  );
+}
+
+export function forwardMail(m: UnifiedMail) {
+  const cleanSubj = (m.subject || "").trim();
+  const subject = !cleanSubj
+    ? "Fwd: (无主题)"
+    : /^fwd:/i.test(cleanSubj)
+      ? cleanSubj
+      : `Fwd: ${cleanSubj}`;
+  const header = [
+    "",
+    "---------- 转发邮件 ----------",
+    `发件人: ${sender(m)}${m.senderAddress ? ` <${m.senderAddress}>` : ""}`,
+    m.recipient ? `收件人: ${m.recipient}` : "",
+    m.date ? `时间: ${m.date}` : "",
+    `主题: ${cleanSubj || "无主题"}`,
+    "",
+    m.text || preview(m) || "",
+  ]
+    .filter((line, i) => i === 0 || i === 6 || line !== "")
+    .join("\n");
+  openCompose({
+    accountId: m.source === "cloud" ? m.accountId : null,
+    sendType: "",
+    replyEmailId: null,
+    to: "",
+    subject,
+    text: header,
   });
 }

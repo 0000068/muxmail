@@ -390,8 +390,8 @@ fieldset {
   max-height: 240px;
   padding: 5px;
   border-radius: var(--salt-radius-card);
-  background: var(--salt-popup);
-  backdrop-filter: blur(22px) saturate(1.25);
+  border: 1px solid var(--salt-popup-border);
+  background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-pop);
   transform-origin: top center;
   z-index: 25;
@@ -534,8 +534,7 @@ fieldset {
 }
 
 .glass-bar {
-  background: var(--salt-glass);
-  backdrop-filter: blur(18px);
+  background: var(--salt-canvas);
   border-top: 1px solid var(--salt-divider);
 }
 
@@ -603,8 +602,8 @@ fieldset {
 }
 
 .status-dot {
-  width: 7.5px;
-  height: 7.5px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--salt-warning);
   flex: none;
@@ -612,12 +611,12 @@ fieldset {
 
 .status-dot.online {
   background: var(--salt-success);
-  box-shadow: 0 0 0 2.5px var(--salt-success-soft);
+  box-shadow: 0 0 0 2px var(--salt-success-soft);
 }
 
 .status-dot.error {
   background: var(--salt-danger);
-  box-shadow: 0 0 0 2.5px var(--salt-danger-soft);
+  box-shadow: 0 0 0 2px var(--salt-danger-soft);
 }
 
 .titlebar-drag {
@@ -1054,9 +1053,8 @@ fieldset {
   min-height: 0;
   overflow: hidden;
   transition:
-    width 0.28s var(--ease-spring),
-    opacity 0.2s ease;
-  will-change: width, opacity;
+    width 0.26s var(--ease-spring),
+    opacity 0.18s ease;
 }
 
 .nav-rail.collapsed {
@@ -1216,7 +1214,6 @@ fieldset {
 .rail-item.active .rail-dot,
 .rail-temp-row.active .rail-dot {
   opacity: 1;
-  transform: scale(1.15);
 }
 
 .rail-badge {
@@ -1823,13 +1820,13 @@ fieldset {
 }
 
 .mail-row:hover {
-  background: rgba(255, 255, 255, 0.62);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.05);
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: 0 0 0 1px rgba(28, 25, 23, 0.065);
 }
 
 [data-theme="dark"] .mail-row:hover {
-  background: rgba(255, 255, 255, 0.045);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.055);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.075);
 }
 
 .mail-row:active {
@@ -2209,8 +2206,8 @@ fieldset {
   min-width: 216px;
   padding: 5px;
   border-radius: var(--salt-radius-card);
-  background: var(--salt-popup);
-  backdrop-filter: blur(22px) saturate(1.25);
+  border: 1px solid var(--salt-popup-border);
+  background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-pop);
   transform-origin: bottom left;
   display: flex;
@@ -2346,7 +2343,7 @@ fieldset {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -2357,9 +2354,9 @@ fieldset {
 }
 
 .reader-actions button {
-  height: 28px;
-  padding: 0 8.5px;
-  font-size: 12px;
+  height: 27px;
+  padding: 0 7.5px;
+  font-size: 11.5px;
   border-radius: var(--salt-radius-btn);
 }
 
@@ -3242,31 +3239,28 @@ fieldset {
 }
 
 .salt-checkbox {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  border: 1.75px solid var(--salt-stroke-strong);
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--salt-stroke-strong);
   background: var(--salt-sub-bg);
   color: var(--salt-primary-fg);
   display: grid;
   place-items: center;
   transition:
-    background 0.18s var(--ease-spring),
-    border-color 0.18s ease,
-    transform 0.2s var(--ease-bounce);
+    background 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .salt-checkbox.sm {
   width: 16px;
   height: 16px;
-  border-radius: 5px;
+  border-radius: 4.5px;
 }
 
 .salt-checkbox.on {
   border-color: var(--salt-primary-bg);
   background: var(--salt-primary-bg);
-  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.22);
-  transform: scale(1.03);
 }
 
 /* Starred indicators & button */
@@ -3420,8 +3414,8 @@ fieldset {
   min-width: 186px;
   padding: 5px;
   border-radius: var(--salt-radius-card);
-  background: var(--salt-popup);
-  backdrop-filter: blur(24px) saturate(1.3);
+  border: 1px solid var(--salt-popup-border);
+  background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-pop);
   display: flex;
   flex-direction: column;
@@ -3711,24 +3705,22 @@ fieldset {
 }
 
 .mail-enter {
-  animation: mail-in 0.26s var(--ease-spring) both;
-  will-change: transform, opacity;
+  animation: mail-in 0.24s var(--ease-spring) both;
 }
 
 @keyframes mail-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.992);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .tab-pane-enter {
-  animation: tab-pane-in 0.24s var(--ease-spring) both;
-  will-change: transform, opacity;
+  animation: tab-pane-in 0.22s var(--ease-spring) both;
 }
 
 @keyframes tab-pane-in {

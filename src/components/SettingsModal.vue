@@ -522,8 +522,8 @@ function clear() {
             <section class="drawer-section">
               <span class="drawer-section-title">关于与更新</span>
               <div class="salt-group">
-                <div class="salt-group-item">
-                  <div class="row" style="gap: 11px; flex: 1; min-width: 0">
+                <div class="salt-group-item about-head-row">
+                  <div class="row" style="gap: 11px; flex: 1; min-width: 180px">
                     <AppLogo :size="34" />
                     <div class="salt-group-item-copy">
                       <strong>MuxMail v{{ APP_VERSION }}</strong>
@@ -532,7 +532,7 @@ function clear() {
                       </small>
                     </div>
                   </div>
-                  <div class="row" style="flex: none">
+                  <div class="row" style="flex: none; gap: 6px">
                     <button
                       type="button"
                       @click="
@@ -575,54 +575,31 @@ function clear() {
                     </p>
 
                     <template v-else-if="s.updateInfo?.hasUpdate">
-                      <div class="row spread" style="width: 100%">
-                        <div class="salt-group-item-copy">
-                          <strong>
+                      <div class="update-head">
+                        <div class="row" style="gap: 6px; min-width: 0; flex-wrap: wrap">
+                          <strong class="update-title">
                             发现新版本 v{{ s.updateInfo.latestVersion }}
-                            <span
-                              v-if="s.updateInfo.installerSize"
-                              class="inline-state muted"
-                            >
-                              {{ formatBytes(s.updateInfo.installerSize) }}
-                            </span>
                           </strong>
-                          <small>
-                            SHA-256 校验后自动无损原地升级并重启（保留全部配置、账号与缓存）
-                          </small>
-                        </div>
-                        <div class="row">
-                          <button
-                            type="button"
-                            class="ghost"
-                            @click="open(s.updateInfo.releaseUrl)"
+                          <span
+                            v-if="s.updateInfo.installerSize"
+                            class="update-size-chip tabular"
                           >
-                            <span>Release</span>
-                            <Icon name="external" :size="12" />
-                          </button>
-                          <button
-                            v-if="s.updateInfo.verifiedDownloadReady"
-                            type="button"
-                            class="primary"
-                            :disabled="s.installingUpdate"
-                            @click="installUpdate"
-                          >
-                            <Icon
-                              :name="
-                                s.installingUpdate ? 'refresh' : 'download'
-                              "
-                              :size="14"
-                              :class="{ spin: s.installingUpdate }"
-                            />
-                            <span>
-                              {{
-                                s.installingUpdate
-                                  ? "更新中…"
-                                  : "一键下载并安装"
-                              }}
-                            </span>
-                          </button>
+                            {{ formatBytes(s.updateInfo.installerSize) }}
+                          </span>
                         </div>
+                        <button
+                          type="button"
+                          class="ghost update-rel-btn"
+                          @click="open(s.updateInfo.releaseUrl)"
+                        >
+                          <span>Release</span>
+                          <Icon name="external" :size="12" />
+                        </button>
                       </div>
+
+                      <small class="update-desc">
+                        SHA-256 校验后自动无损原地升级并重启（保留全部配置、账号与缓存）
+                      </small>
 
                       <div v-if="s.updateProgress" class="update-progress-wrap">
                         <div class="row spread">
@@ -648,8 +625,35 @@ function clear() {
                       <pre
                         v-if="s.updateInfo.notes"
                         class="update-notes scroll"
-                        >{{ s.updateInfo.notes }}</pre
+                        >{{ s.updateInfo.notes.replace(/\*\*/g, "") }}</pre
                       >
+
+                      <div
+                        v-if="s.updateInfo.verifiedDownloadReady"
+                        class="update-actions"
+                      >
+                        <button
+                          type="button"
+                          class="primary"
+                          :disabled="s.installingUpdate"
+                          @click="installUpdate"
+                        >
+                          <Icon
+                            :name="
+                              s.installingUpdate ? 'refresh' : 'download'
+                            "
+                            :size="14"
+                            :class="{ spin: s.installingUpdate }"
+                          />
+                          <span>
+                            {{
+                              s.installingUpdate
+                                ? "更新中…"
+                                : "一键下载并安装"
+                            }}
+                          </span>
+                        </button>
+                      </div>
                     </template>
 
                     <div

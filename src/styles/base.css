@@ -3613,11 +3613,59 @@ fieldset {
 }
 
 /* Updater panel inside Settings */
+.about-head-row {
+  flex-wrap: wrap;
+}
+
 .update-panel {
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: 8px;
   background: var(--salt-input);
+}
+
+.update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.update-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--salt-text);
+}
+
+.update-size-chip {
+  padding: 1px 6.5px;
+  border-radius: 5px;
+  background: var(--salt-chip-bg);
+  color: var(--salt-sub-text);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.update-rel-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.update-desc {
+  font-size: 12px;
+  color: var(--salt-sub-text);
+  line-height: 1.5;
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .update-progress-wrap {

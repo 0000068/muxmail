@@ -41,7 +41,8 @@ export type IconName =
   | "expand"
   | "book"
   | "cloud-off"
-  | "arrow-up-circle";
+  | "arrow-up-circle"
+  | "sidebar";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -211,6 +212,10 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     <template v-else-if="name === 'arrow-up-circle'">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 16V8m0 0-3.5 3.5M12 8l3.5 3.5" />
+    </template>
+    <template v-else-if="name === 'sidebar'">
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16" />
     </template>
   </svg>
 </template>

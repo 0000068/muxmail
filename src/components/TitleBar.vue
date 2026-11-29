@@ -79,12 +79,14 @@ const statusTooltip = computed(() => {
 <template>
   <header class="titlebar" data-tauri-drag-region>
     <button
+      v-if="!s.onboarding"
       class="titlebar-menu"
-      title="导航与账号抽屉"
-      aria-label="导航与账号抽屉"
-      @click="s.drawer = !s.drawer"
+      :class="{ active: s.sidebarOpen }"
+      :title="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
+      :aria-label="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
+      @click="s.sidebarOpen = !s.sidebarOpen"
     >
-      <Icon name="menu" :size="15" />
+      <Icon name="sidebar" :size="15" />
     </button>
     <div class="titlebar-brand" data-tauri-drag-region>
       <AppLogo :size="18" />

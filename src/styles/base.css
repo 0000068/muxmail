@@ -569,6 +569,10 @@ fieldset {
   color: var(--salt-text);
 }
 
+.titlebar-menu.active {
+  color: var(--salt-text);
+}
+
 .titlebar-brand {
   display: inline-flex;
   align-items: center;
@@ -1039,7 +1043,7 @@ fieldset {
   gap: 14px;
 }
 
-/* ==================== Workspace (Layered Mica Shell × Elevated Reader Stage) ==================== */
+/* ==================== Workspace (3-Column Classic Desktop Mail Layout) ==================== */
 .workspace {
   display: flex;
   flex: 1;
@@ -1047,6 +1051,369 @@ fieldset {
   background: var(--salt-bg);
 }
 
+/* Column 1: Permanent Collapsible Left Navigation Rail */
+.nav-rail {
+  width: 214px;
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  transition:
+    width 0.28s var(--ease-spring),
+    opacity 0.2s ease;
+  will-change: width, opacity;
+}
+
+.nav-rail.collapsed {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nav-rail-inner {
+  width: 214px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px 8px 10px;
+  border-right: 1px solid var(--salt-divider);
+}
+
+.rail-cta {
+  padding: 2px 2px 10px;
+  flex: none;
+}
+
+.rail-compose-btn {
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
+}
+
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 2px 10px;
+}
+
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 8px 4px;
+}
+
+.rail-title {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--salt-tertiary-text);
+  letter-spacing: 0.03em;
+}
+
+.rail-mini-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-tertiary-text);
+  opacity: 0.65;
+}
+
+.rail-group:hover .rail-mini-btn {
+  opacity: 1;
+}
+
+.rail-mini-btn:hover:not(:disabled) {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.rail-item {
+  width: 100%;
+  height: 33px;
+  padding: 0 9px;
+  justify-content: flex-start;
+  gap: 8px;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.rail-item:hover:not(:disabled) {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.rail-item.active {
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-thumb);
+  color: var(--salt-text);
+  font-weight: 600;
+}
+
+.rail-item.active .icon {
+  color: var(--salt-highlight-text);
+}
+
+.rail-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-addr {
+  font-size: 12.5px;
+}
+
+.rail-addr b {
+  font-weight: 550;
+  color: inherit;
+}
+
+.rail-item.active .rail-addr b,
+.rail-temp-row.active .rail-addr b {
+  font-weight: 650;
+}
+
+.rail-addr small {
+  font-size: 11.5px;
+  color: var(--salt-tertiary-text);
+}
+
+.rail-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex: none;
+  margin: 0 4px;
+}
+
+.rail-dot.cloud {
+  background: var(--salt-highlight);
+  opacity: 0.72;
+}
+
+.rail-dot.temp {
+  background: var(--salt-temp);
+  opacity: 0.8;
+}
+
+.rail-item.active .rail-dot,
+.rail-temp-row.active .rail-dot {
+  opacity: 1;
+  transform: scale(1.15);
+}
+
+.rail-badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5.5px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-highlight);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail-badge.subtle {
+  background: var(--salt-well);
+  color: var(--salt-sub-text);
+}
+
+.rail-add {
+  color: var(--salt-tertiary-text);
+  font-size: 12.5px;
+}
+
+/* Temp quick-generate split control inside left rail */
+.rail-temp-gen {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  margin: 1px 0 4px;
+}
+
+.rail-gen-main {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--salt-radius-pill) 0 0 var(--salt-radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.rail-gen-caret {
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border-radius: 0 var(--salt-radius-pill) var(--salt-radius-pill) 0;
+  border-left: 1px solid rgba(4, 112, 230, 0.16);
+}
+
+.rail-gen-caret.primary {
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+
+.rail-pop-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  right: 0;
+  min-width: 0;
+  transform-origin: top left;
+}
+
+.rail-temp-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.18s var(--ease-spring);
+}
+
+.rail-temp-row:hover {
+  background: var(--salt-sub-bg-hover);
+}
+
+.rail-temp-row.active {
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-thumb);
+}
+
+.rail-temp-row.invalid .rail-addr b {
+  color: var(--salt-danger);
+}
+
+.rail-temp-main {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 9px;
+  justify-content: flex-start;
+  gap: 8px;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+  text-align: left;
+}
+
+.rail-temp-main:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.rail-temp-row.active .rail-temp-main {
+  color: var(--salt-text);
+}
+
+.rail-temp-acts {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translate3d(4px, -50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--salt-popup);
+  box-shadow: var(--salt-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    transform 0.2s var(--ease-spring);
+}
+
+.rail-temp-row:hover .rail-temp-acts,
+.rail-temp-row:focus-within .rail-temp-acts {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, -50%, 0);
+}
+
+.rail-act-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+}
+
+.rail-act-btn:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.rail-act-btn.danger:hover {
+  background: var(--salt-danger-soft);
+  color: var(--salt-danger);
+}
+
+.rail-empty-hint {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  color: var(--salt-tertiary-text);
+}
+
+.rail-foot {
+  flex: none;
+  padding-top: 6px;
+  border-top: 1px solid var(--salt-divider);
+}
+
+.rail-foot-btn {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  justify-content: flex-start;
+  gap: 8px;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.rail-foot-btn:hover:not(:disabled) {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+/* Column 2: Clean Focused Mail List Pane */
 .list-pane {
   position: relative;
   flex: none;
@@ -1054,6 +1421,38 @@ fieldset {
   flex-direction: column;
   min-height: 0;
   background: transparent;
+}
+
+.list-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 2px 4px;
+}
+
+.list-head-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.list-head-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--salt-text);
+}
+
+.list-head-count {
+  flex: none;
+  padding: 1px 6.5px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-well);
+  color: var(--salt-sub-text);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .resize-handle {

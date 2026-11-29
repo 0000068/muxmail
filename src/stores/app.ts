@@ -18,7 +18,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.3.0";
 
 export type SettingsTab = "connections" | "sync" | "appearance" | "about";
 
@@ -74,7 +74,7 @@ export const s = reactive({
   cacheCount: 0,
   cacheUpdatedAt: 0,
   sending: false,
-  drawer: false,
+  sidebarOpen: true,
   settings: false,
   settingsTab: "connections" as SettingsTab,
   settingsEditTarget: "" as Source | "",
@@ -101,7 +101,7 @@ let generation = 0,
 
 export function openSettings(tab?: SettingsTab) {
   if (tab) s.settingsTab = tab;
-  s.drawer = false;
+  s.menu = false;
   s.settings = true;
 }
 
@@ -130,7 +130,7 @@ export const copyJwt = (address: string) =>
   action(() => api.copyJwt(address), "访问凭证已复制");
 
 export function openGuide(tab: GuideTab = "start") {
-  s.drawer = false;
+  s.menu = false;
   s.menu = false;
   s.guideTab = tab;
   s.guide = true;
@@ -138,7 +138,7 @@ export function openGuide(tab: GuideTab = "start") {
 
 export function openConnectTarget(src: Source) {
   s.guide = false;
-  s.drawer = false;
+  s.menu = false;
   if (s.onboarding) {
     s.onboardingTab = src;
   } else {
@@ -298,7 +298,7 @@ export async function connectionChanged() {
     s.filter = "all";
     s.onboarding = true;
     s.settings = false;
-    s.drawer = false;
+    s.menu = false;
     s.compose = null;
   } else if (!s.onboarding) await refresh();
 }
@@ -459,8 +459,12 @@ export const unreadCounts = computed(() => {
   return { all: cloud + temp, cloud, temp };
 });
 
-export function filter(f: Filter, account: number | null = null, address = "") {
-  s.drawer = false;
+export function filter(
+  f: Filter,
+  account: number | null = null,
+  address = "",
+  kind: 0 | 1 = 0,
+) {
   s.menu = false;
   if (
     (f === "cloud" && !s.cfg.cloudMail) ||
@@ -474,7 +478,7 @@ export function filter(f: Filter, account: number | null = null, address = "") {
   s.account = account;
   s.address = address;
   s.selected = "";
-  s.kind = 0;
+  s.kind = kind;
   if (!s.onboarding) changeListScope();
 }
 
@@ -552,7 +556,7 @@ export function openCompose(partial?: Partial<ComposeDraft>) {
     notify("请先连接主力邮局后再发信", "error");
     return;
   }
-  s.drawer = false;
+  s.menu = false;
   s.menu = false;
   const defaultAccountId =
     partial?.accountId ?? s.account ?? s.accounts[0]?.accountId ?? null;
@@ -651,7 +655,7 @@ export async function makeBox(
         ? await api.create(random, name, domain)
         : await api.importBox(jwt);
     s.boxDialog = "";
-    s.drawer = false;
+    s.menu = false;
     await loadConfig();
     s.filter = "temp";
     s.address = box.address;

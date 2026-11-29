@@ -131,7 +131,6 @@ function clear() {
       await api.clear();
       await connectionChanged();
       s.settings = false;
-      s.drawer = false;
     },
   );
 }

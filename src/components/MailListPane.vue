@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import {
   avatarStyle,
   codeOf,
@@ -15,32 +15,22 @@ import {
   s,
   action,
   copy,
-  changeListScope,
-  filter,
-  makeBox,
   mark,
-  openCompose,
+  openSettings,
   prefs,
   refresh,
   remove,
   searchHistory,
-  unreadCounts,
   visible,
 } from "../stores/app";
-import type { Filter } from "../types/mail";
 import Icon from "./Icon.vue";
-import SaltSelect, { type SelectOption } from "./SaltSelect.vue";
 
-const options: [Filter, string][] = [
-  ["all", "全部"],
-  ["cloud", "主力"],
-  ["temp", "临时"],
-];
 const searchBox = ref<HTMLInputElement>();
 const listRef = ref<HTMLElement>();
-const footerRef = ref<HTMLElement>();
 const copiedCodeKey = ref("");
+const copiedTempHeader = ref(false);
 let codeTimer: ReturnType<typeof setTimeout> | undefined;
+let hdrTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function copyRowCode(m: (typeof visible.value)[number]) {
   const c = codeOf(m);
@@ -53,44 +43,33 @@ async function copyRowCode(m: (typeof visible.value)[number]) {
   }, 1500);
 }
 
-const activeFilterIdx = computed(() =>
-  Math.max(
-    0,
-    options.findIndex(([f]) => f === s.filter),
-  ),
-);
+async function copyCurrentTemp() {
+  if (!s.address) return;
+  await copy(s.address);
+  copiedTempHeader.value = true;
+  clearTimeout(hdrTimer);
+  hdrTimer = setTimeout(() => {
+    copiedTempHeader.value = false;
+  }, 1500);
+}
+
+const scopeTitle = computed(() => {
+  if (s.filter === "all") return "全部收件箱";
+  if (s.filter === "cloud") {
+    if (s.kind === 1) return "已发送";
+    if (s.account !== null) {
+      const acc = s.accounts.find((a) => a.accountId === s.account);
+      if (acc) return acc.email;
+    }
+    return s.cfg.cloudMail?.label || "主力邮局";
+  }
+  if (s.address) return s.address;
+  return s.cfg.tempMail?.label || "临时邮箱";
+});
 
 const errorRows = computed(() =>
   keyedRows(s.errors, (e) => JSON.stringify([e.source, e.address, e.message])),
 );
-
-const accountOptions = computed<SelectOption[]>(() => [
-  { value: "", label: "全部地址" },
-  ...s.accounts.map((a) => ({ value: String(a.accountId), label: a.email })),
-]);
-
-const accountValue = computed({
-  get: () => (s.account === null ? "" : String(s.account)),
-  set: (v: string) => {
-    s.account = v === "" ? null : Number(v);
-    changeListScope();
-  },
-});
-
-const tempBoxOptions = computed<SelectOption[]>(() => [
-  { value: "", label: "所有临时邮箱" },
-  ...(s.cfg.tempMail?.mailboxes ?? []).map((b) => ({
-    value: b.address,
-    label: b.address,
-    meta: b.invalid ? "凭证已失效" : undefined,
-  })),
-]);
-
-function setKind(k: 0 | 1) {
-  if (s.kind === k) return;
-  s.kind = k;
-  changeListScope();
-}
 
 function scrollSelectedIntoView() {
   void nextTick(() => {
@@ -121,7 +100,7 @@ function drag(e: PointerEvent) {
 function move(e: PointerEvent) {
   if (listWidth.value !== undefined) {
     listWidth.value = Math.round(
-      Math.max(260, Math.min(460, initial + e.clientX - start)),
+      Math.max(250, Math.min(440, initial + e.clientX - start)),
     );
   }
 }
@@ -133,158 +112,74 @@ async function finish() {
     await action(() => prefs({ listPaneWidth: n }));
   }
 }
-
-function tempDialog(mode: "create" | "import") {
-  s.menu = false;
-  s.boxDialog = mode;
-}
-
-function onDocDown(e: MouseEvent) {
-  if (s.menu && footerRef.value && !footerRef.value.contains(e.target as Node)) {
-    s.menu = false;
-  }
-}
-
-onMounted(() => document.addEventListener("mousedown", onDocDown));
-onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
 </script>
 <template>
   <section class="list-pane" :style="{ width: width + 'px' }">
     <div class="list-controls">
-      <div class="search-row">
-        <div class="search-well">
-          <Icon name="search" :size="15" class="search-icon" />
-          <input
-            ref="searchBox"
-            v-model="s.search"
-            aria-label="搜索邮件"
-            placeholder="搜索邮件、地址、验证码"
-            @keydown.enter="searchHistory"
-          />
+      <div class="list-head-row">
+        <div class="list-head-title-wrap">
+          <h2 class="list-head-title truncate" :title="scopeTitle">
+            {{ scopeTitle }}
+          </h2>
+          <span v-if="visible.length" class="list-head-count tabular">
+            {{ visible.length }}
+          </span>
+        </div>
+        <div class="row" style="gap: 4px; flex: none">
           <button
-            v-if="s.search"
+            v-if="s.filter === 'temp' && s.address"
             type="button"
             class="icon-btn"
-            style="width: 22px; height: 22px"
-            aria-label="清空搜索"
-            @click="s.search = ''"
+            style="width: 28px; height: 28px"
+            title="复制当前临时地址"
+            aria-label="复制当前临时地址"
+            @click="copyCurrentTemp"
           >
-            <Icon name="close" :size="13" />
+            <Icon :name="copiedTempHeader ? 'check' : 'copy'" :size="14" />
           </button>
           <button
             type="button"
-            class="unread-filter-btn"
-            :class="{ active: s.unreadOnly }"
-            :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
-            :aria-pressed="s.unreadOnly"
-            @click="s.unreadOnly = !s.unreadOnly"
+            class="icon-btn"
+            style="width: 28px; height: 28px"
+            title="同步刷新邮件 (Ctrl+R)"
+            aria-label="同步刷新邮件"
+            :disabled="s.loading"
+            @click="refresh()"
           >
-            未读
+            <Icon name="refresh" :size="14" :class="{ spin: s.loading }" />
           </button>
         </div>
-        <button
-          type="button"
-          class="top-refresh-btn"
-          title="同步刷新邮件 (Ctrl+R)"
-          aria-label="同步刷新邮件"
-          :disabled="s.loading"
-          @click="refresh()"
-        >
-          <Icon name="refresh" :size="15" :class="{ spin: s.loading }" />
-        </button>
       </div>
 
-      <div
-        class="segments sliding"
-        role="tablist"
-        aria-label="邮局筛选"
-        :style="{ '--seg-count': options.length, '--seg-idx': activeFilterIdx }"
-      >
-        <span class="seg-slider" aria-hidden="true" />
+      <div class="search-well">
+        <Icon name="search" :size="14" class="search-icon" />
+        <input
+          ref="searchBox"
+          v-model="s.search"
+          aria-label="搜索邮件"
+          placeholder="搜索邮件、验证码"
+          @keydown.enter="searchHistory"
+        />
         <button
-          v-for="[f, label] in options"
-          :key="f"
+          v-if="s.search"
           type="button"
-          role="tab"
-          class="seg-btn"
-          :class="{ active: s.filter === f }"
-          :aria-selected="s.filter === f"
-          @click="filter(f)"
+          class="icon-btn"
+          style="width: 22px; height: 22px"
+          aria-label="清空搜索"
+          @click="s.search = ''"
         >
-          <span>{{ label }}</span>
-          <span v-if="unreadCounts[f] > 0" class="seg-count">
-            {{ unreadCounts[f] > 99 ? "99+" : unreadCounts[f] }}
-          </span>
+          <Icon name="close" :size="13" />
         </button>
-      </div>
-
-      <div
-        class="accordion allow-overflow"
-        :class="{ open: s.filter !== 'all' }"
-      >
-        <div class="accordion-inner">
-          <div
-            v-if="s.filter === 'cloud'"
-            key="cloud-sub"
-            class="sub-filters tab-pane-enter"
-          >
-            <div
-              class="mini-pills sliding"
-              :style="{ '--seg-count': 2, '--seg-idx': s.kind }"
-            >
-              <span class="seg-slider" aria-hidden="true" />
-              <button
-                type="button"
-                class="mini-pill"
-                :class="{ active: s.kind === 0 }"
-                @click="setKind(0)"
-              >
-                收件箱
-              </button>
-              <button
-                type="button"
-                class="mini-pill"
-                :class="{ active: s.kind === 1 }"
-                @click="setKind(1)"
-              >
-                已发
-              </button>
-            </div>
-            <SaltSelect
-              v-model="accountValue"
-              :options="accountOptions"
-              aria-label="主力地址"
-            />
-          </div>
-
-          <div
-            v-else-if="s.filter === 'temp'"
-            key="temp-sub"
-            class="sub-filters tab-pane-enter"
-          >
-            <SaltSelect
-              v-model="s.address"
-              :options="tempBoxOptions"
-              aria-label="临时邮箱筛选"
-            />
-            <button
-              v-if="s.address"
-              type="button"
-              class="icon-btn"
-              style="
-                width: 32px;
-                height: 32px;
-                background: var(--salt-subtle-btn);
-                box-shadow: var(--salt-shadow-btn);
-              "
-              title="复制当前临时地址"
-              aria-label="复制当前临时地址"
-              @click="copy(s.address)"
-            >
-              <Icon name="copy" :size="14" />
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          class="unread-filter-btn"
+          :class="{ active: s.unreadOnly }"
+          :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
+          :aria-pressed="s.unreadOnly"
+          @click="s.unreadOnly = !s.unreadOnly"
+        >
+          未读
+        </button>
       </div>
     </div>
 
@@ -297,7 +192,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       <div v-if="s.usingCache" class="cache-banner">
         <span class="row" style="gap: 6px">
           <Icon name="cloud-off" :size="13" />
-          <span>离线模式 · 显示本地缓存邮件</span>
+          <span>离线缓存</span>
         </span>
         <button type="button" :disabled="s.loading" @click="refresh()">
           重试
@@ -313,7 +208,9 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           {{ e.address || (e.source === "cloud" ? "主力邮局" : "临时邮箱") }} ·
           {{ e.message }}
         </span>
-        <button type="button" @click="s.settings = true">去重连</button>
+        <button type="button" @click="openSettings('connections')">
+          去重连
+        </button>
       </div>
 
       <template v-if="s.loading && !visible.length">
@@ -329,7 +226,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
 
       <div
         v-if="visible.length"
-        :key="`${s.filter}-${s.kind}`"
+        :key="`${s.filter}-${s.kind}-${s.account ?? ''}-${s.address}`"
         class="messages-stack tab-pane-enter"
       >
         <div
@@ -450,104 +347,6 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         {{ s.loading ? "加载中…" : "加载更多历史邮件" }}
       </button>
     </div>
-
-    <footer ref="footerRef" class="list-footer">
-      <div v-if="s.cfg.tempMail" class="split-btn">
-        <button
-          type="button"
-          class="primary split-btn-main"
-          :disabled="s.busy || s.cfg.tempMail?.enableUserCreateEmail === false"
-          @click="makeBox()"
-        >
-          <Icon
-            :name="s.busy ? 'refresh' : 'bolt'"
-            :size="14"
-            :class="{ spin: s.busy }"
-          />
-          <span>{{ s.busy ? "创建中…" : "一键临时邮箱" }}</span>
-        </button>
-        <button
-          type="button"
-          class="primary split-btn-caret"
-          aria-label="更多临时邮箱操作"
-          :aria-expanded="s.menu"
-          @click="s.menu = !s.menu"
-        >
-          <Icon
-            name="chevron-down"
-            :size="14"
-            :style="{
-              transform: s.menu ? 'rotate(180deg)' : undefined,
-              transition: 'transform 0.24s var(--ease-spring)',
-            }"
-          />
-        </button>
-      </div>
-
-      <button
-        v-if="s.cfg.cloudMail && s.cfg.tempMail"
-        type="button"
-        class="compose-dock-btn"
-        title="撰写新邮件 (Ctrl+N)"
-        @click="openCompose()"
-      >
-        <Icon name="edit" :size="14" />
-        <span>写邮件</span>
-      </button>
-
-      <button
-        v-else-if="s.cfg.cloudMail"
-        type="button"
-        class="primary dock-full-btn"
-        @click="openCompose()"
-      >
-        <Icon name="edit" :size="14" />
-        <span>撰写新邮件</span>
-      </button>
-
-      <Transition name="pop">
-        <div v-if="s.menu" class="pop-menu">
-          <button
-            type="button"
-            class="pop-menu-item"
-            :disabled="!s.cfg.tempMail?.enableUserCreateEmail"
-            @click="makeBox()"
-          >
-            <Icon name="bolt" :size="15" />
-            <span>普通临时邮箱</span>
-          </button>
-          <button
-            type="button"
-            class="pop-menu-item"
-            :disabled="
-              !s.cfg.tempMail?.enableUserCreateEmail ||
-              !s.cfg.tempMail?.randomSubdomainDomains.length
-            "
-            @click="makeBox(true)"
-          >
-            <Icon name="sparkle" :size="15" />
-            <span>随机二级子域创建</span>
-          </button>
-          <button
-            type="button"
-            class="pop-menu-item"
-            :disabled="!s.cfg.tempMail?.enableUserCreateEmail"
-            @click="tempDialog('create')"
-          >
-            <Icon name="plus" :size="15" />
-            <span>自定义前缀 / 域名</span>
-          </button>
-          <button
-            type="button"
-            class="pop-menu-item"
-            @click="tempDialog('import')"
-          >
-            <Icon name="import" :size="15" />
-            <span>粘贴凭证 (JWT) 导入</span>
-          </button>
-        </div>
-      </Transition>
-    </footer>
 
     <div
       class="resize-handle"

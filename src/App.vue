@@ -28,7 +28,7 @@ import TitleBar from "./components/TitleBar.vue";
 import OnboardingView from "./components/OnboardingView.vue";
 import MailListPane from "./components/MailListPane.vue";
 import MailReaderPane from "./components/MailReaderPane.vue";
-import NavDrawer from "./components/NavDrawer.vue";
+import NavRail from "./components/NavRail.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import MailboxDialog from "./components/MailboxDialog.vue";
 import ComposeModal from "./components/ComposeModal.vue";
@@ -58,7 +58,6 @@ function keys(e: KeyboardEvent) {
     else if (s.compose) requestCloseCompose();
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
-    else if (s.drawer) s.drawer = false;
     else if (s.search) s.search = "";
     else if (isTauri()) void action(api.hide);
     return;
@@ -67,7 +66,6 @@ function keys(e: KeyboardEvent) {
   const modalOpen =
     s.settings ||
     s.confirm ||
-    s.drawer ||
     s.boxDialog ||
     s.compose ||
     s.guide ||
@@ -195,11 +193,11 @@ onBeforeUnmount(() => {
       :key="'onboarding-' + s.onboardingRevision"
     />
     <main v-else-if="s.ready" key="workspace" class="workspace">
+      <NavRail />
       <MailListPane ref="list" />
       <MailReaderPane ref="reader" @shortcut="keys" />
     </main>
   </Transition>
-  <Transition name="drawer"><NavDrawer v-if="s.drawer" /></Transition>
   <Transition name="modal"><SettingsModal v-if="s.settings" /></Transition>
   <Transition name="modal"><MailboxDialog v-if="s.boxDialog" /></Transition>
   <Transition name="modal"><ComposeModal v-if="s.compose" /></Transition>

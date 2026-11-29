@@ -18,7 +18,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.6.1";
+export const APP_VERSION = "1.7.0";
 
 const STARRED_STORAGE_KEY = "muxmail:starred:v1";
 const READER_MODE_STORAGE_KEY = "muxmail:reader-mode:v1";

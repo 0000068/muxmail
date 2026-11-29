@@ -115,9 +115,9 @@ export function mailDocument(
 
   const csp = `default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:${allowImages ? " https:" : ""}; font-src data:; base-uri 'none'; form-action 'none'`;
   const palette = darkSurface
-    ? `background:#32363c;color:#eceff4;color-scheme:dark;`
-    : `background:#ffffff;color:#1c1917;color-scheme:light;`;
-  const linkColor = darkSurface ? "#94b6eb" : "#35588a";
+    ? `background:#2a2e36;color:#edf0f5;color-scheme:dark;`
+    : `background:#ffffff;color:#161b22;color-scheme:light;`;
+  const linkColor = darkSurface ? "#94b7ed" : "#2c558f";
   const quoteBorder = darkSurface ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)";
   const quoteText = darkSurface ? "#a8b0bc" : "#5c6066";
   const hrColor = darkSurface ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.08)";

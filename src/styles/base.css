@@ -538,14 +538,15 @@ fieldset {
   border-top: 1px solid var(--salt-divider);
 }
 
-/* ==================== TitleBar (42px Frameless Mica × SaltUI) ==================== */
+/* ==================== TitleBar (40px Crisp Architectural Frame) ==================== */
 .titlebar {
-  height: 42px;
-  min-height: 42px;
+  height: 40px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   padding-left: 8px;
   background: var(--salt-bg);
+  border-bottom: 1px solid var(--salt-divider);
   user-select: none;
   z-index: 20;
 }
@@ -1068,18 +1069,19 @@ fieldset {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 6px 8px 8px 10px;
+  padding: 10px 8px 8px 10px;
   border-right: 1px solid var(--salt-divider);
 }
 
 .rail-cta {
-  padding: 2px 2px 10px;
+  padding: 0 2px 10px;
   flex: none;
 }
 
 .rail-compose-btn {
   width: 100%;
-  height: 36px;
+  height: 34px;
+  border-radius: 9px;
   font-size: 13px;
 }
 
@@ -1252,19 +1254,36 @@ fieldset {
 .rail-gen-main {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 31px;
   padding: 0 10px;
   border-radius: var(--salt-radius-btn) 0 0 var(--salt-radius-btn);
+  background: var(--salt-well);
+  box-shadow: none;
+  color: var(--salt-text);
   font-size: 12.5px;
   font-weight: 550;
 }
 
+.rail-gen-main:hover:not(:disabled):not(.primary) {
+  background: var(--salt-well-hover);
+  box-shadow: none;
+}
+
 .rail-gen-caret {
   width: 28px;
-  height: 32px;
+  height: 31px;
   padding: 0;
   border-radius: 0 var(--salt-radius-btn) var(--salt-radius-btn) 0;
+  background: var(--salt-well);
+  box-shadow: none;
+  color: var(--salt-sub-text);
   border-left: 1px solid var(--salt-divider);
+}
+
+.rail-gen-caret:hover:not(:disabled):not(.primary) {
+  background: var(--salt-well-hover);
+  box-shadow: none;
+  color: var(--salt-text);
 }
 
 .rail-gen-caret.primary {
@@ -1410,14 +1429,15 @@ fieldset {
   color: var(--salt-text);
 }
 
-/* Column 2: Clean Focused Mail List Pane */
+/* Column 2: Crisp Porcelain Mail List Pane */
 .list-pane {
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: transparent;
+  background: var(--pane-list);
+  border-right: 1px solid var(--salt-divider);
 }
 
 .list-head-row {
@@ -1425,7 +1445,7 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 2px 2px 4px;
+  padding: 4px 2px 2px 4px;
 }
 
 .list-head-title-wrap {
@@ -1499,29 +1519,29 @@ fieldset {
   gap: 6px;
 }
 
-/* Elevated Search Well */
+/* Soft-Filled Search Well (Telegram / Apple Mail style) */
 .search-well {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 6px 0 10px;
-  border-radius: var(--salt-radius-btn);
+  height: 33px;
+  padding: 0 5px 0 10px;
+  border-radius: 9px;
   background: var(--salt-input);
-  box-shadow: var(--salt-shadow-btn);
+  box-shadow: inset 0 0 0 1px transparent;
   overflow: hidden;
   transition:
     background 0.16s ease,
-    box-shadow 0.2s var(--ease-spring);
+    box-shadow 0.18s ease;
 }
 
 .search-well:focus-within {
   background: var(--salt-input-focus);
   box-shadow:
-    inset 0 0 0 1.25px var(--salt-stroke-strong),
-    0 0 0 3px var(--salt-highlight-ring);
+    inset 0 0 0 1px var(--salt-stroke-strong),
+    0 0 0 2.5px var(--salt-highlight-ring);
 }
 
 .top-refresh-btn {
@@ -1801,17 +1821,13 @@ fieldset {
   align-items: center;
   gap: 11px;
   width: 100%;
-  padding: 10px 11px 10px 13px;
-  border-radius: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
   background: transparent;
-  box-shadow: 0 0 0 1px transparent;
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition:
-    background 0.18s ease,
-    box-shadow 0.22s var(--ease-spring),
-    transform 0.18s var(--ease-spring);
+  transition: background 0.14s ease;
 }
 
 .mail-row:focus-visible {
@@ -1820,44 +1836,29 @@ fieldset {
 }
 
 .mail-row:hover {
-  background: rgba(255, 255, 255, 0.68);
-  box-shadow: 0 0 0 1px rgba(28, 25, 23, 0.065);
-}
-
-[data-theme="dark"] .mail-row:hover {
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.075);
-}
-
-.mail-row:active {
-  transform: scale(0.986);
+  background: var(--salt-sub-bg-hover);
 }
 
 .mail-row.selected,
 .mail-row.selected:hover {
   background: var(--salt-selected);
-  box-shadow: var(--salt-shadow-selected);
 }
 
-.mail-row::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 15px;
-  bottom: 15px;
-  width: 3px;
-  border-radius: 99px;
-  background: var(--salt-highlight);
-  transform: scaleY(0);
-  opacity: 0;
-  transition:
-    transform 0.26s var(--ease-bounce),
-    opacity 0.18s ease;
+.mail-sender-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
 }
 
-.mail-row.selected::before {
-  transform: scaleY(1);
-  opacity: 1;
+.mail-subject.as-preview {
+  font-weight: 450;
+  color: var(--salt-sub-text);
+}
+
+.source-chip.subtle {
+  opacity: 0.82;
 }
 
 .row-quick-actions {
@@ -1915,38 +1916,24 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Tactile Morandi Ceramic Avatar */
+/* Tactile Editorial Avatar */
 .avatar {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   flex: none;
   display: grid;
   place-items: center;
-  font-size: 15px;
-  font-weight: 650;
-  background: linear-gradient(
-    145deg,
-    hsl(var(--av-h, 210) 44% 91%) 0%,
-    hsl(var(--av-h, 210) 38% 82%) 100%
-  );
-  color: hsl(var(--av-h, 210) 48% 30%);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.72),
-    0 1px 3px rgba(15, 23, 42, 0.08);
+  font-size: 14.5px;
+  font-weight: 600;
+  background: hsl(var(--av-h, 210) 42% 90%);
+  color: hsl(var(--av-h, 210) 45% 32%);
 }
 
 [data-theme="dark"] .avatar {
-  background: linear-gradient(
-    145deg,
-    hsl(var(--av-h, 210) 34% 34%) 0%,
-    hsl(var(--av-h, 210) 28% 23%) 100%
-  );
-  color: hsl(var(--av-h, 210) 72% 84%);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.14),
-    0 2px 6px rgba(0, 0, 0, 0.3);
+  background: hsl(var(--av-h, 210) 30% 28%);
+  color: hsl(var(--av-h, 210) 68% 82%);
 }
 
 .avatar-sm {
@@ -2236,17 +2223,14 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-/* ==================== Floating Elevated Reader Stage ==================== */
+/* ==================== Full-Bleed Conversation Stage ==================== */
 .reader {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin: 4px 8px 8px 0;
-  border-radius: 14px;
-  background: var(--salt-canvas);
-  box-shadow: var(--salt-shadow-stage);
+  background: var(--chat-canvas);
   overflow: hidden;
 }
 
@@ -2524,12 +2508,12 @@ fieldset {
   box-shadow: none;
 }
 
-/* ==================== Telegram-Style Conversation Reader (v1.6.0) ==================== */
+/* ==================== Flagship Telegram Conversation Reader (v1.7.0) ==================== */
 .chat-header {
   flex: none;
-  height: 56px;
+  height: 54px;
   padding: 0 16px;
-  background: var(--salt-canvas);
+  background: var(--pane-list);
   border-bottom: 1px solid var(--salt-divider);
   display: flex;
   align-items: center;
@@ -2540,34 +2524,34 @@ fieldset {
 .chat-peer {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
   flex: 1;
 }
 
 .avatar-chat {
-  width: 36px;
-  height: 36px;
-  font-size: 14px;
+  width: 34px;
+  height: 34px;
+  font-size: 13.5px;
 }
 
 .avatar-bubble {
-  width: 28px;
-  height: 28px;
-  font-size: 11.5px;
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
 }
 
 .chat-peer-meta {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .chat-peer-top {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -2578,19 +2562,17 @@ fieldset {
   letter-spacing: -0.01em;
 }
 
-.chat-channel-tag {
+.chat-peer-count {
   flex: none;
-  padding: 1px 6.5px;
-  border-radius: 5px;
-  background: var(--salt-chip-bg);
-  color: var(--salt-chip-fg);
+  padding: 0 6px;
+  height: 17px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-well);
+  color: var(--salt-sub-text);
   font-size: 10.5px;
   font-weight: 600;
-}
-
-.chat-channel-tag.temp {
-  background: var(--salt-temp-soft);
-  color: var(--salt-temp);
+  display: inline-flex;
+  align-items: center;
 }
 
 .chat-peer-sub {
@@ -2607,7 +2589,7 @@ fieldset {
   align-items: center;
   gap: 4px;
   height: 18px;
-  max-width: 280px;
+  max-width: 260px;
   padding: 0 4px;
   margin-left: -4px;
   border-radius: 5px;
@@ -2628,7 +2610,7 @@ fieldset {
   color: var(--salt-success);
 }
 
-.chat-peer-count {
+.chat-via {
   flex: none;
   color: var(--salt-tertiary-text);
 }
@@ -2636,7 +2618,7 @@ fieldset {
 .chat-head-acts {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex: none;
 }
 
@@ -2644,15 +2626,15 @@ fieldset {
   display: inline-flex;
   align-items: center;
   padding: 2px;
-  margin-right: 4px;
-  border-radius: 7px;
+  margin-right: 6px;
+  border-radius: 8px;
   background: var(--salt-well);
 }
 
 .chat-mode-btn {
-  height: 23px;
+  height: 24px;
   padding: 0 9px;
-  border-radius: 5.5px;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
@@ -2674,9 +2656,9 @@ fieldset {
 }
 
 .chat-head-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
+  width: 31px;
+  height: 31px;
+  border-radius: 8px;
 }
 
 .chat-head-btn.danger-hover:hover:not(:disabled) {
@@ -2684,11 +2666,16 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Tactile Telegram Chat Wallpaper Canvas */
+/* Clean Silky Conversation Canvas (zero noisy wallpaper dots) */
 .chat-stage {
-  background-color: var(--chat-canvas);
-  background-image: radial-gradient(var(--chat-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background: var(--chat-canvas);
+}
+
+.chat-body-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .chat-stream {
@@ -2696,11 +2683,11 @@ fieldset {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 16px clamp(14px, 3vw, 28px) 18px;
+  padding: 16px clamp(16px, 3.2vw, 32px) 10px;
 }
 
 .chat-feed {
-  width: min(840px, 100%);
+  width: min(820px, 100%);
   margin: auto auto 0;
   display: flex;
   flex-direction: column;
@@ -2710,7 +2697,7 @@ fieldset {
 .chat-date-divider {
   display: flex;
   justify-content: center;
-  margin: 12px 0 8px;
+  margin: 14px 0 8px;
 }
 
 .chat-date-divider:first-child {
@@ -2718,13 +2705,12 @@ fieldset {
 }
 
 .chat-date-pill {
-  padding: 2.5px 11px;
+  padding: 3px 11px;
   border-radius: var(--salt-radius-pill);
   background: var(--chat-date-bg);
   color: var(--chat-date-fg);
   font-size: 11px;
   font-weight: 550;
-  letter-spacing: 0.01em;
 }
 
 .chat-msg-row {
@@ -2735,7 +2721,7 @@ fieldset {
 }
 
 .chat-msg-row.group-first {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .chat-msg-row.in {
@@ -2748,7 +2734,7 @@ fieldset {
 }
 
 .chat-avatar-col {
-  width: 28px;
+  width: 26px;
   flex: none;
   display: flex;
   align-items: flex-end;
@@ -2758,28 +2744,30 @@ fieldset {
 .chat-bubble {
   position: relative;
   width: fit-content;
-  min-width: 104px;
-  max-width: min(76%, 540px);
-  padding: 9px 13px 7px;
-  border-radius: 15px;
+  max-width: min(74%, 520px);
+  padding: 8px 12px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   cursor: default;
-  transition: border-color 0.14s ease;
+  transition: box-shadow 0.16s ease;
 }
 
 .chat-bubble.rich {
-  width: min(92%, 700px);
-  max-width: min(92%, 700px);
-  padding: 11px 14px 8px;
+  width: min(92%, 690px);
+  max-width: min(92%, 690px);
+  padding: 12px 14px 9px;
+}
+
+.chat-bubble.emoji-bubble {
+  padding: 6px 12px 8px;
 }
 
 .chat-bubble.in {
   background: var(--chat-in-bg);
-  border: 1px solid var(--chat-in-border);
   border-bottom-left-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.035);
+  box-shadow: var(--chat-in-shadow);
 }
 
 .chat-bubble.in.tail-in {
@@ -2788,9 +2776,8 @@ fieldset {
 
 .chat-bubble.out {
   background: var(--chat-out-bg);
-  border: 1px solid var(--chat-out-border);
   border-bottom-right-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.035);
+  box-shadow: var(--chat-out-shadow);
 }
 
 .chat-bubble.out.tail-out {
@@ -2798,7 +2785,15 @@ fieldset {
 }
 
 .chat-bubble.selected {
-  border-color: var(--salt-highlight);
+  box-shadow:
+    0 2px 10px rgba(51, 96, 158, 0.1),
+    0 0 0 1px rgba(51, 96, 158, 0.2);
+}
+
+[data-theme="dark"] .chat-bubble.selected {
+  box-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(148, 183, 237, 0.26);
 }
 
 .bubble-subject {
@@ -2814,11 +2809,16 @@ fieldset {
 
 .bubble-text {
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--salt-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.bubble-text.emoji-only {
+  font-size: 28px;
+  line-height: 1.18;
 }
 
 .bubble-text a {
@@ -2828,6 +2828,21 @@ fieldset {
 
 .bubble-text a:hover {
   text-decoration: underline;
+}
+
+/* Invisible inline width reserver for Telegram bottom-right timestamp */
+.bubble-meta-spacer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 12px;
+  padding-right: 4px;
+  font-size: 10.5px;
+  line-height: 1;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+  vertical-align: baseline;
 }
 
 .bubble-rich-body {
@@ -2842,7 +2857,6 @@ fieldset {
   padding: 7px 10px;
   border-radius: 9px;
   background: var(--salt-highlight-soft);
-  border: 1px solid rgba(53, 88, 138, 0.14);
 }
 
 .bubble-otp-left {
@@ -2922,11 +2936,17 @@ fieldset {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
-  margin-top: -1px;
+  gap: 4px;
   font-size: 10.5px;
   color: var(--salt-tertiary-text);
   line-height: 1;
+  user-select: none;
+}
+
+.bubble-meta.inline {
+  position: absolute;
+  right: 11px;
+  bottom: 7px;
 }
 
 .bubble-unread-tag {
@@ -2942,14 +2962,17 @@ fieldset {
   color: var(--salt-highlight-text);
 }
 
+/* Sleek Translucent Hover Capsule */
 .bubble-hover-acts {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
+  gap: 1px;
+  padding: 2px 4px;
+  border-radius: var(--salt-radius-pill);
   background: var(--salt-popup-solid);
-  border: 1px solid var(--salt-popup-border);
+  box-shadow:
+    0 2px 8px rgba(15, 23, 42, 0.08),
+    0 0 0 1px var(--salt-popup-border);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.14s ease;
@@ -2967,7 +2990,7 @@ fieldset {
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 5px;
+  border-radius: 50%;
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
@@ -2988,65 +3011,91 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Sleek Telegram-style Bottom Composer */
-.tg-footer {
+/* Temp Mailbox Footer & Floating Unified Telegram Composer Dock */
+.tg-temp-footer {
   flex: none;
-  background: var(--salt-canvas);
+  background: var(--pane-list);
   border-top: 1px solid var(--salt-divider);
 }
 
-.tg-composer {
-  padding: 9px 14px 10px;
+.tg-composer-wrap {
+  flex: none;
+  padding: 6px clamp(16px, 3.2vw, 32px) 14px;
 }
 
-.tg-composer-row {
+.tg-composer-dock {
+  width: min(820px, 100%);
+  margin: 0 auto;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: 5px;
+  padding: 6px 7px 6px 8px;
+  border-radius: 14px;
+  background: var(--chat-dock-bg);
+  box-shadow: var(--chat-dock-shadow);
+  transition: box-shadow 0.16s ease;
 }
 
-.tg-composer-input {
+.tg-composer-dock:focus-within {
+  box-shadow:
+    0 3px 14px rgba(15, 23, 42, 0.08),
+    0 0 0 1.5px var(--salt-highlight-ring);
+}
+
+.tg-composer-dock .emoji-trigger {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+.tg-dock-input {
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 22px;
   max-height: 116px;
-  padding: 8px 12px;
-  border: 1px solid var(--salt-stroke);
-  border-radius: 10px;
-  background: var(--salt-input);
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
   color: var(--salt-text);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 13.5px;
+  line-height: 1.5;
   resize: none;
-  transition:
-    border-color 0.14s ease,
-    box-shadow 0.14s ease;
 }
 
-.tg-composer-input::placeholder {
+.tg-dock-input::placeholder {
   color: var(--salt-tertiary-text);
 }
 
-.tg-composer-input:focus {
+.tg-dock-input:focus {
   outline: none;
-  background: var(--salt-input-focus);
-  border-color: var(--salt-stroke-strong);
-  box-shadow: 0 0 0 2px var(--salt-highlight-ring);
 }
 
-.tg-expand-btn {
-  width: 34px;
-  height: 36px;
-  border-radius: 8px;
+.tg-dock-from {
+  flex: none;
+  align-self: center;
+  max-width: 90px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--salt-well);
+  color: var(--salt-sub-text);
+  font-size: 11px;
+  font-weight: 550;
+  user-select: none;
+}
+
+.tg-dock-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   flex: none;
   color: var(--salt-sub-text);
 }
 
-.tg-send-btn {
-  width: 36px;
-  height: 36px;
+.tg-dock-send {
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border-radius: 9px;
+  border-radius: 50%;
   flex: none;
 }
 

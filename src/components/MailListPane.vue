@@ -79,6 +79,16 @@ const lastSyncText = computed(() => {
   return `上次同步 ${hh}:${mm} · 点击刷新 (Ctrl+R)`;
 });
 
+function hasRealSubject(m: UnifiedMail): boolean {
+  const raw = (m.subject || "").trim();
+  return Boolean(raw && raw !== "无主题" && raw !== "(无主题)");
+}
+
+function rowHeadline(m: UnifiedMail): string {
+  if (hasRealSubject(m)) return m.subject.trim();
+  return preview(m) || "（无正文内容）";
+}
+
 const allVisibleChecked = computed(
   () =>
     visible.value.length > 0 &&
@@ -451,11 +461,25 @@ async function finish() {
 
           <span class="mail-lines">
             <span class="mail-top">
-              <span class="mail-sender">{{ sender(m) }}</span>
+              <span class="mail-sender-wrap">
+                <span class="mail-sender">{{ sender(m) }}</span>
+                <span
+                  v-if="!hasRealSubject(m)"
+                  class="source-chip subtle"
+                  :class="{ temp: m.source === 'temp' }"
+                >
+                  {{ sourceLabel(m, s.kind === 1) }}
+                </span>
+              </span>
               <time class="mail-time tabular">{{ timeOf(m) }}</time>
             </span>
             <span class="mail-mid">
-              <span class="mail-subject">{{ m.subject || "无主题" }}</span>
+              <span
+                class="mail-subject"
+                :class="{ 'as-preview': !hasRealSubject(m) }"
+              >
+                {{ rowHeadline(m) }}
+              </span>
               <span class="mail-indicators">
                 <button
                   v-if="codeOf(m)"
@@ -482,7 +506,7 @@ async function finish() {
                 <i v-if="m.unread" class="unread-dot" />
               </span>
             </span>
-            <span class="mail-bot">
+            <span v-if="hasRealSubject(m)" class="mail-bot">
               <span
                 class="source-chip"
                 :class="{ temp: m.source === 'temp' }"

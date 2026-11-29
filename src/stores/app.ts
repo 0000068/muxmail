@@ -18,9 +18,29 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.5.1";
+export const APP_VERSION = "1.6.0";
 
 const STARRED_STORAGE_KEY = "muxmail:starred:v1";
+const READER_MODE_STORAGE_KEY = "muxmail:reader-mode:v1";
+
+function loadReaderMode(): "chat" | "single" {
+  try {
+    return localStorage.getItem(READER_MODE_STORAGE_KEY) === "single"
+      ? "single"
+      : "chat";
+  } catch {
+    return "chat";
+  }
+}
+
+export function setReaderMode(mode: "chat" | "single") {
+  s.readerMode = mode;
+  try {
+    localStorage.setItem(READER_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
 
 function loadStarred(): string[] {
   try {
@@ -78,6 +98,9 @@ export const s = reactive({
   onboardingRevision: 0,
   startupError: "",
   mails: [] as UnifiedMail[],
+  inboxPool: [] as UnifiedMail[],
+  sentPool: [] as UnifiedMail[],
+  readerMode: loadReaderMode(),
   accounts: [] as Account[],
   errors: [] as ServiceError[],
   filter: "all" as Filter,
@@ -126,6 +149,7 @@ export const s = reactive({
 const localRead = new Set<string>();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
+  lastSentFetchAt = 0,
   timer: ReturnType<typeof setTimeout>;
 
 export function openSettings(tab?: SettingsTab) {
@@ -210,6 +234,7 @@ async function hydrateFromCache() {
     s.cacheUpdatedAt = cached.updatedAtMs;
     if (cached.mails.length && !s.mails.length) {
       s.mails = cached.mails;
+      s.inboxPool = cached.mails;
       s.accounts = cached.cloudAccounts;
       s.usingCache = true;
     }
@@ -302,6 +327,9 @@ export function resetList() {
   s.loading = false;
   s.usingCache = false;
   s.mails = [];
+  s.inboxPool = [];
+  s.sentPool = [];
+  lastSentFetchAt = 0;
   s.selected = "";
   s.errors = [];
   s.accounts = [];
@@ -379,6 +407,11 @@ export async function refresh(append = false) {
     s.mails = [...rows.values()].sort(
       (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
     );
+    if (s.kind === 1 && s.filter === "cloud") {
+      mergePool("sent", res.mails.filter((m) => m.source === "cloud"));
+    } else {
+      mergePool("inbox", s.mails);
+    }
     s.usingCache = allConnectedFailed && s.mails.length > 0;
     if (!allConnectedFailed) s.lastSyncedAt = Date.now();
     if (!append || !cloudFailed) {
@@ -390,6 +423,9 @@ export async function refresh(append = false) {
     if (s.cfg.tempMail) s.cfg.tempMail.mailboxes = res.tempMailboxes;
     if (!append && !s.serverSearch && s.kind === 0 && s.account === null) {
       void refreshCacheStats();
+    }
+    if (!append && !s.serverSearch && s.kind === 0 && s.cfg.cloudMail) {
+      void refreshSentHistory();
     }
   } catch (e) {
     if (ticket === generation) {
@@ -428,6 +464,7 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
   s.mails = [...rows.values()].sort(
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
+  mergePool("inbox", incoming);
   s.usingCache = false;
   s.lastSyncedAt = Date.now();
   if (incoming.some((m) => m.source === "cloud")) {
@@ -498,6 +535,111 @@ export const checkedMails = computed(() => {
 export const selected = computed(() =>
   visible.value.find((m) => keyOf(m) === s.selected),
 );
+
+function mergePool(target: "inbox" | "sent", items: UnifiedMail[]) {
+  if (!items.length) return;
+  const rows = new Map<string, UnifiedMail>();
+  for (const m of target === "sent" ? s.sentPool : s.inboxPool) {
+    // Drop synthetic local optimistic bubbles once real server records arrive.
+    if (target === "sent" && m.id < 0 && items.some((x) => x.id > 0)) continue;
+    rows.set(keyOf(m), m);
+  }
+  for (const m of items) rows.set(keyOf(m), m);
+  const sorted = [...rows.values()].sort(
+    (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+  );
+  if (target === "sent") s.sentPool = sorted.slice(0, 120);
+  else s.inboxPool = sorted.slice(0, 260);
+}
+
+export async function refreshSentHistory(force = false) {
+  if (!isTauri() || !s.cfg.cloudMail) return;
+  const now = Date.now();
+  if (!force && now - lastSentFetchAt < 30_000) return;
+  lastSentFetchAt = now;
+  try {
+    const res = await api.inbox({
+      cloudAccountId: null,
+      cloudType: 1,
+      cloudCursorId: 0,
+      searchText: "",
+    });
+    const sent = res.mails.filter((m) => m.source === "cloud");
+    if (sent.length) mergePool("sent", sent);
+  } catch {
+    // Silent background enhancement for two-way conversation view.
+  }
+}
+
+export function extractEmailAddr(raw: string): string {
+  const s0 = raw.trim();
+  if (!s0) return "";
+  const angle = /<([^<>\s]+@[^<>\s]+)>/.exec(s0);
+  if (angle) return angle[1].toLowerCase();
+  const token = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.exec(s0);
+  return token ? token[0].toLowerCase() : s0.toLowerCase();
+}
+
+export function isOutgoingMail(m: UnifiedMail): boolean {
+  if (m.source !== "cloud") return false;
+  const k = keyOf(m);
+  if (s.sentPool.some((x) => keyOf(x) === k)) return true;
+  if (s.filter === "cloud" && s.kind === 1) return true;
+  const own = new Set(s.accounts.map((a) => a.email.toLowerCase()));
+  if (!own.size) return false;
+  const from = extractEmailAddr(m.senderAddress);
+  const to = extractEmailAddr(m.recipient);
+  return own.has(from) && Boolean(to) && !own.has(to);
+}
+
+export function peerAddressOf(m: UnifiedMail): string {
+  return isOutgoingMail(m)
+    ? extractEmailAddr(m.recipient) || extractEmailAddr(m.senderAddress)
+    : extractEmailAddr(m.senderAddress) || extractEmailAddr(m.recipient);
+}
+
+export interface ThreadMessage {
+  mail: UnifiedMail;
+  direction: "in" | "out";
+}
+
+export const conversationThread = computed<ThreadMessage[]>(() => {
+  const cur = selected.value;
+  if (!cur) return [];
+  const curDir: "in" | "out" = isOutgoingMail(cur) ? "out" : "in";
+  if (s.readerMode === "single") {
+    return [{ mail: cur, direction: curDir }];
+  }
+  const peer = peerAddressOf(cur);
+  const sentKeys = new Set(s.sentPool.map(keyOf));
+  const map = new Map<string, ThreadMessage>();
+
+  const consider = (mail: UnifiedMail, forcedDir?: "in" | "out") => {
+    if (mail.source !== cur.source) return;
+    if (cur.source === "temp" && mail.tempAddress !== cur.tempAddress) return;
+    const k = keyOf(mail);
+    const dir: "in" | "out" =
+      forcedDir ?? (sentKeys.has(k) || isOutgoingMail(mail) ? "out" : "in");
+    const mailPeer =
+      dir === "out"
+        ? extractEmailAddr(mail.recipient) || extractEmailAddr(mail.senderAddress)
+        : extractEmailAddr(mail.senderAddress) || extractEmailAddr(mail.recipient);
+    if (k !== keyOf(cur) && (!peer || mailPeer !== peer)) return;
+    if (!map.has(k) || dir === "out") {
+      map.set(k, { mail, direction: dir });
+    }
+  };
+
+  for (const m of s.inboxPool) consider(m, "in");
+  for (const m of s.mails) consider(m);
+  for (const m of s.sentPool) consider(m, "out");
+  consider(cur, curDir);
+
+  return [...map.values()].sort(
+    (a, b) =>
+      a.mail.timestampMs - b.mail.timestampMs || a.mail.id - b.mail.id,
+  );
+});
 
 let autoReadTimer: ReturnType<typeof setTimeout> | undefined;
 watch(
@@ -682,15 +824,31 @@ export async function sendEmail(args: SendEmailArgs) {
   try {
     const sent = await api.sendCloudEmail(args);
     notify(args.sendType === "reply" ? "回复已发送" : "邮件已发送");
-    // If user is currently viewing Sent folder, prepend immediately.
-    if (s.filter === "cloud" && s.kind === 1 && sent.id > 0) {
+    const acc = s.accounts.find((a) => a.accountId === args.accountId);
+    const optimistic: UnifiedMail = {
+      ...sent,
+      source: "cloud",
+      id: sent.id > 0 ? sent.id : -Date.now(),
+      accountId: sent.accountId ?? args.accountId,
+      sender: sent.sender || args.name || acc?.name || acc?.email || "我",
+      senderAddress: sent.senderAddress || acc?.email || "",
+      recipient: sent.recipient || args.to.join(", "),
+      subject: sent.subject || args.subject,
+      text: sent.text || args.text,
+      unread: false,
+      date: sent.date || new Date().toISOString(),
+      timestampMs: sent.timestampMs > 0 ? sent.timestampMs : Date.now(),
+    };
+    mergePool("sent", [optimistic]);
+    if (s.filter === "cloud" && s.kind === 1 && optimistic.id > 0) {
       const rows = new Map<string, UnifiedMail>();
-      rows.set(keyOf(sent), sent);
+      rows.set(keyOf(optimistic), optimistic);
       for (const m of s.mails) rows.set(keyOf(m), m);
       s.mails = [...rows.values()].sort(
         (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
       );
     }
+    setTimeout(() => void refreshSentHistory(true), 1200);
     return true;
   } catch (e) {
     notify(String(e), "error");
@@ -795,6 +953,8 @@ export function remove(m: UnifiedMail) {
     await api.delete(m.source, m.id, m.tempAddress);
     searchSeed = searchSeed.filter((row) => keyOf(row) !== targetKey);
     s.mails = s.mails.filter((row) => keyOf(row) !== targetKey);
+    s.inboxPool = s.inboxPool.filter((row) => keyOf(row) !== targetKey);
+    s.sentPool = s.sentPool.filter((row) => keyOf(row) !== targetKey);
     s.checkedKeys = s.checkedKeys.filter((k) => k !== targetKey);
     s.selected = nextRow ? keyOf(nextRow) : "";
     notify("邮件已删除");
@@ -914,6 +1074,8 @@ export function batchDelete() {
         if (removed.size) {
           searchSeed = searchSeed.filter((r) => !removed.has(keyOf(r)));
           s.mails = s.mails.filter((r) => !removed.has(keyOf(r)));
+          s.inboxPool = s.inboxPool.filter((r) => !removed.has(keyOf(r)));
+          s.sentPool = s.sentPool.filter((r) => !removed.has(keyOf(r)));
           if (removed.has(s.selected)) {
             s.selected = visible.value[0] ? keyOf(visible.value[0]) : "";
           }

@@ -6,20 +6,26 @@ import Icon from "./Icon.vue";
 import { api } from "../api/ipc";
 import {
   action,
+  conversationThread,
   copy,
   copyJwt,
   destroy,
+  extractEmailAddr,
   forwardMail,
+  isOutgoingMail,
   isStarred,
   mark,
   notify,
   open,
   openCompose,
+  peerAddressOf,
   remove,
   s,
   selected as m,
   sendEmail,
+  setReaderMode,
   toggleStar,
+  visible,
 } from "../stores/app";
 import {
   avatarStyle,
@@ -31,28 +37,17 @@ import {
   safeLink,
   sender,
   senderInitial,
-  timeOf,
+  sourceLabel,
 } from "../mail-format";
+import type { UnifiedMail } from "../types/mail";
 
 const emit = defineEmits<{ shortcut: [event: KeyboardEvent] }>();
 
-const code = computed(() => (m.value ? codeOf(m.value) : ""));
-const verificationLink = computed(() =>
-  m.value ? safeLink(m.value.authLink, true) : "",
-);
-const attachments = computed(() =>
-  keyedRows(
-    m.value?.attachments ?? [],
-    (a) => a.key || JSON.stringify([a.filename, a.mimeType, a.size]),
-  ),
-);
-
 const forceLightPaper = ref(false);
-const copiedField = ref<
-  "" | "code" | "sender" | "recipient" | "tempAddr" | "jwt" | "body" | "link"
->("");
+const copiedField = ref("");
 const quickText = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
+const chatScroll = ref<HTMLElement>();
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 function focusQuickReply() {
@@ -64,33 +59,268 @@ function focusQuickReply() {
 
 defineExpose({ focusQuickReply });
 
+function flashCopied(tag: string) {
+  copiedField.value = tag;
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    copiedField.value = "";
+  }, 1500);
+}
+
+const peerAddress = computed(() => (m.value ? peerAddressOf(m.value) : ""));
+
+const peerName = computed(() => {
+  const cur = m.value;
+  if (!cur) return "";
+  // Prefer an incoming message's display name for the contact header.
+  const incoming = conversationThread.value.find((item) => item.direction === "in");
+  if (incoming) return sender(incoming.mail);
+  if (!isOutgoingMail(cur)) return sender(cur);
+  const addr = peerAddress.value;
+  const at = addr.indexOf("@");
+  return at > 0 ? addr.slice(0, at) : addr || "收件人";
+});
+
+const peerInitial = computed(
+  () => Array.from(peerName.value)[0]?.toUpperCase() || "?",
+);
+
+const headerChannelTag = computed(() => {
+  const cur = m.value;
+  if (!cur) return "";
+  if (cur.source === "temp") return cur.tempAddress || "临时邮箱";
+  const lbl = sourceLabel(cur, isOutgoingMail(cur));
+  return `${s.cfg.cloudMail?.label || "主力"} · ${lbl}`;
+});
+
+const hasAnyHtml = computed(() =>
+  conversationThread.value.some((item) => Boolean(item.mail.html)),
+);
+
+const totalPeerCount = computed(() => {
+  const cur = m.value;
+  if (!cur) return 0;
+  if (s.readerMode === "chat") return conversationThread.value.length;
+  // Estimate full thread count so user knows when "对话" mode has multiple messages.
+  const peer = peerAddressOf(cur);
+  if (!peer) return 1;
+  const keys = new Set<string>([keyOf(cur)]);
+  for (const x of [...s.inboxPool, ...s.mails, ...s.sentPool]) {
+    if (x.source !== cur.source) continue;
+    if (cur.source === "temp" && x.tempAddress !== cur.tempAddress) continue;
+    if (peerAddressOf(x) === peer) keys.add(keyOf(x));
+  }
+  return keys.size;
+});
+
+function dayKey(ts: number): string {
+  if (!ts) return "unknown";
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function dayLabel(ts: number): string {
+  if (!ts) return "未知日期";
+  const d = new Date(ts);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "今天";
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return "昨天";
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+function bubbleClock(mail: UnifiedMail): string {
+  if (!mail.timestampMs) return "";
+  return new Date(mail.timestampMs).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function normalizeSubject(subj: string): string {
+  return subj.replace(/^(?:(?:re|fwd|fw|回复|转发)\s*[:：]\s*)+/gi, "").trim();
+}
+
+function isRichMail(mail: UnifiedMail): boolean {
+  const html = mail.html.trim();
+  if (!html) return false;
+  if (html.length > 900) return true;
+  if (/<(?:table|img|h[1-6]|ul|ol|blockquote|pre|hr|section|article|header|footer|figure|svg|style|a\b|strong\b|b\b)\b/i.test(html)) {
+    return true;
+  }
+  const plain = simpleTextOf(mail);
+  return plain.length > 520;
+}
+
+function simpleTextOf(mail: UnifiedMail): string {
+  if (mail.text.trim()) return mail.text.trim();
+  if (!mail.html.trim()) return "";
+  return mail.html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function textParts(text: string): string[] {
+  return text.split(/(https:\/\/[^\s<>"（）]+)/gi);
+}
+
+interface RenderBubble {
+  mail: UnifiedMail;
+  key: string;
+  direction: "in" | "out";
+  showDate: boolean;
+  dateText: string;
+  isFirstInGroup: boolean;
+  isLastInGroup: boolean;
+  isSelected: boolean;
+  rich: boolean;
+  plainText: string;
+  subjectLabel: string;
+  code: string;
+  verifyLink: string;
+  clock: string;
+  attachments: { row: UnifiedMail["attachments"][number]; key: string }[];
+}
+
+const renderBubbles = computed<RenderBubble[]>(() => {
+  const list = conversationThread.value;
+  const selKey = m.value ? keyOf(m.value) : "";
+  let prevDay = "";
+  const seenSubjects = new Set<string>();
+
+  return list.map((item, idx) => {
+    const mail = item.mail;
+    const prev = list[idx - 1];
+    const next = list[idx + 1];
+    const dk = dayKey(mail.timestampMs);
+    const showDate = dk !== prevDay;
+    prevDay = dk;
+
+    const samePrevGroup =
+      !showDate && prev?.direction === item.direction;
+    const nextSameDay = next ? dayKey(next.mail.timestampMs) === dk : false;
+    const sameNextGroup =
+      nextSameDay && next?.direction === item.direction;
+
+    const rawSubj = (mail.subject || "").trim();
+    const normSubj = normalizeSubject(rawSubj);
+    const isEmptySubj =
+      !normSubj || normSubj === "无主题" || normSubj === "(无主题)";
+    const isRedundantReply =
+      !isEmptySubj &&
+      (/^re:/i.test(rawSubj) || item.direction === "out") &&
+      seenSubjects.has(normSubj.toLowerCase());
+    const meaningfulSubj = !isEmptySubj && !isRedundantReply && !seenSubjects.has(normSubj.toLowerCase());
+    if (!isEmptySubj) seenSubjects.add(normSubj.toLowerCase());
+
+    const rich = isRichMail(mail);
+    const plainText = rich ? "" : simpleTextOf(mail);
+
+    return {
+      mail,
+      key: keyOf(mail),
+      direction: item.direction,
+      showDate,
+      dateText: dayLabel(mail.timestampMs),
+      isFirstInGroup: !samePrevGroup,
+      isLastInGroup: !sameNextGroup,
+      isSelected: keyOf(mail) === selKey,
+      rich,
+      plainText,
+      subjectLabel: meaningfulSubj ? rawSubj : "",
+      code: codeOf(mail),
+      verifyLink: safeLink(mail.authLink, true),
+      clock: bubbleClock(mail),
+      attachments: keyedRows(
+        mail.attachments ?? [],
+        (a) => a.key || JSON.stringify([a.filename, a.mimeType, a.size]),
+      ),
+    };
+  });
+});
+
+function scrollToTarget(behavior: ScrollBehavior = "auto") {
+  void nextTick(() => {
+    const container = chatScroll.value;
+    if (!container) return;
+    const curKey = m.value ? keyOf(m.value) : "";
+    const lastKey = renderBubbles.value[renderBubbles.value.length - 1]?.key;
+    if (!curKey || curKey === lastKey) {
+      container.scrollTo({ top: container.scrollHeight, behavior });
+      return;
+    }
+    const el = container.querySelector<HTMLElement>(
+      `[data-bubble-key="${CSS.escape(curKey)}"]`,
+    );
+    if (el) {
+      el.scrollIntoView({ block: "center", behavior });
+    } else {
+      container.scrollTo({ top: container.scrollHeight, behavior });
+    }
+  });
+}
+
+watch(
+  () => [
+    m.value ? keyOf(m.value) : "",
+    s.readerMode,
+    conversationThread.value.length,
+  ] as const,
+  ([nextKey], prev) => {
+    if (nextKey !== prev?.[0]) {
+      forceLightPaper.value = false;
+      copiedField.value = "";
+    }
+    scrollToTarget("auto");
+  },
+  { immediate: true },
+);
+
+function selectBubble(mail: UnifiedMail) {
+  const k = keyOf(mail);
+  if (visible.value.some((row) => keyOf(row) === k)) {
+    s.selected = k;
+  }
+}
+
 const replyAccount = computed(() => {
   const mail = m.value;
   if (!mail || mail.source !== "cloud") return null;
-  return (
-    s.accounts.find((a) => a.accountId === mail.accountId) ??
-    s.accounts[0] ??
-    null
-  );
+  if (mail.accountId !== null) {
+    const found = s.accounts.find((a) => a.accountId === mail.accountId);
+    if (found) return found;
+  }
+  const ownSet = new Map(s.accounts.map((a) => [a.email.toLowerCase(), a]));
+  const rec = ownSet.get(extractEmailAddr(mail.recipient));
+  if (rec) return rec;
+  const snd = ownSet.get(extractEmailAddr(mail.senderAddress));
+  if (snd) return snd;
+  return s.accounts[0] ?? null;
 });
 
 const replyTarget = computed(() => {
   const mail = m.value;
   if (!mail || mail.source !== "cloud") return "";
-  if (s.kind === 1) {
-    return (
-      mail.recipient
-        .split(/[,;]+/)
-        .map((x) => x.trim())
-        .find(Boolean) || mail.senderAddress
-    );
-  }
-  return mail.senderAddress.trim();
+  return peerAddress.value;
 });
 
 function replySubject(raw: string): string {
   const clean = raw.trim();
-  if (!clean) return "Re: (无主题)";
+  if (!clean || clean === "无主题") return "Re: (无主题)";
   return /^re:/i.test(clean) ? clean : `Re: ${clean}`;
 }
 
@@ -98,58 +328,32 @@ function resizeQuickInput() {
   const el = quickInput.value;
   if (!el) return;
   el.style.height = "auto";
-  el.style.height = `${Math.min(116, Math.max(34, el.scrollHeight))}px`;
+  el.style.height = `${Math.min(116, Math.max(36, el.scrollHeight))}px`;
 }
 
-watch(
-  () => (m.value ? keyOf(m.value) : ""),
-  () => {
-    forceLightPaper.value = false;
-    copiedField.value = "";
-    quickText.value = "";
-    void nextTick(resizeQuickInput);
-  },
-);
-
-function flashCopied(
-  field: "code" | "sender" | "recipient" | "tempAddr" | "jwt" | "body" | "link",
-) {
-  copiedField.value = field;
-  clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => {
-    copiedField.value = "";
-  }, 1600);
+async function copyPeerAddr() {
+  if (!peerAddress.value) return;
+  await copy(peerAddress.value);
+  flashCopied("peer");
 }
 
-async function copyBody() {
-  const mail = m.value;
-  if (!mail) return;
-  const text = (mail.text || preview(mail) || mail.subject || "").trim();
+async function copyMailBody(mail: UnifiedMail) {
+  const text = (mail.text || simpleTextOf(mail) || preview(mail) || mail.subject || "").trim();
   if (!text) return;
   await copy(text);
-  flashCopied("body");
+  flashCopied(`body:${keyOf(mail)}`);
 }
 
-async function copyVerifyLink() {
-  if (!verificationLink.value) return;
-  await copy(verificationLink.value);
-  flashCopied("link");
+async function copyMailCode(mail: UnifiedMail, code: string) {
+  if (!code) return;
+  await copy(code);
+  flashCopied(`code:${keyOf(mail)}`);
 }
 
-async function copySender(addr: string) {
-  await copy(addr);
-  flashCopied("sender");
-}
-
-async function copyCode() {
-  if (!code.value) return;
-  await copy(code.value);
-  flashCopied("code");
-}
-
-async function copyRecipient(addr: string) {
-  await copy(addr);
-  flashCopied("recipient");
+async function copyMailLink(mail: UnifiedMail, link: string) {
+  if (!link) return;
+  await copy(link);
+  flashCopied(`link:${keyOf(mail)}`);
 }
 
 async function copyTempAddress(addr: string) {
@@ -194,21 +398,28 @@ async function submitQuickReply() {
     expandToCompose();
     return;
   }
+  const latestIn = [...conversationThread.value]
+    .reverse()
+    .find((x) => x.direction === "in")?.mail;
+  const replyBase = latestIn ?? mail;
   const ok = await sendEmail({
     accountId: account.accountId,
     name: account.name?.trim() || "",
     sendType: "reply",
-    replyEmailId: mail.id,
+    replyEmailId: replyBase.id > 0 ? replyBase.id : null,
     to: [target],
     cc: [],
     bcc: [],
-    subject: replySubject(mail.subject),
+    subject: replySubject(replyBase.subject),
     text,
     attachments: [],
   });
   if (ok) {
     quickText.value = "";
-    void nextTick(resizeQuickInput);
+    void nextTick(() => {
+      resizeQuickInput();
+      scrollToTarget("smooth");
+    });
   }
 }
 
@@ -239,11 +450,11 @@ function insertQuickEmoji(emoji: string) {
 </script>
 <template>
   <section class="reader">
-    <div v-if="!m" key="empty" class="empty-state mail-enter">
+    <div v-if="!m" key="empty" class="empty-state chat-stage mail-enter">
       <div class="empty-emblem">
         <Icon name="mail" :size="26" />
       </div>
-      <h2>选择一封邮件开始阅读</h2>
+      <h2>选择一封邮件开始对话</h2>
       <div class="shortcut-row" style="margin-top: 6px">
         <span><kbd>↑ / ↓</kbd> 切换</span>
         <span><kbd>Ctrl K</kbd> 搜索</span>
@@ -252,237 +463,378 @@ function insertQuickEmoji(emoji: string) {
       </div>
     </div>
 
-    <div v-else :key="keyOf(m)" class="reader-shell mail-enter">
-      <div class="reading scroll">
-        <div class="reading-inner">
-          <header class="salt-card reader-head">
-            <div class="reader-top-meta">
-              <div class="row">
-                <span
-                  class="source-chip"
-                  :class="{ temp: m.source === 'temp' }"
-                >
-                  {{
-                    m.source === "cloud"
-                      ? s.cfg.cloudMail?.label || "主力邮局"
-                      : s.cfg.tempMail?.label || "临时邮箱"
-                  }}
-                </span>
-                <time class="tabular">{{ timeOf(m, true) }}</time>
-              </div>
-              <div class="reader-actions">
-                <button
-                  type="button"
-                  class="ghost star-btn"
-                  :class="{ starred: isStarred(m) }"
-                  :title="isStarred(m) ? '取消收藏 (S)' : '收藏邮件 (S)'"
-                  :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
-                  @click="toggleStar(m)"
-                >
-                  <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="14" />
-                </button>
-                <button
-                  v-if="m.source === 'cloud'"
-                  type="button"
-                  class="tonal"
-                  title="快速回复 (R)"
-                  @click="focusQuickReply"
-                >
-                  <Icon name="send" :size="13" />
-                  <span>回复</span>
-                </button>
-                <button
-                  v-if="m.source === 'cloud'"
-                  type="button"
-                  class="ghost"
-                  title="转发此邮件"
-                  @click="forwardMail(m)"
-                >
-                  <Icon name="forward" :size="14" />
-                  <span>转发</span>
-                </button>
-                <button
-                  type="button"
-                  class="ghost"
-                  title="复制邮件纯文本正文"
-                  @click="copyBody"
-                >
-                  <Icon
-                    :name="copiedField === 'body' ? 'check' : 'copy'"
-                    :size="13"
-                  />
-                  <span>{{ copiedField === "body" ? "已复制" : "复制" }}</span>
-                </button>
-                <button
-                  v-if="s.resolvedTheme === 'dark' && m.html"
-                  type="button"
-                  class="ghost"
-                  :title="
-                    forceLightPaper
-                      ? '切换回暗色阅读背景'
-                      : '切换为原样白纸背景'
-                  "
-                  @click="forceLightPaper = !forceLightPaper"
-                >
-                  <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="14" />
-                  <span>{{ forceLightPaper ? "暗色" : "白底" }}</span>
-                </button>
-                <button
-                  v-if="m.unread"
-                  type="button"
-                  class="ghost"
-                  @click="mark(m)"
-                >
-                  <Icon name="check" :size="14" />
-                  <span>已读</span>
-                </button>
-                <button
-                  type="button"
-                  class="danger-btn"
-                  @click="remove(m)"
-                >
-                  <Icon name="trash" :size="14" />
-                  <span>删除</span>
-                </button>
-              </div>
-            </div>
-
-            <h2 class="reader-subject">{{ m.subject || "无主题" }}</h2>
-
-            <div class="reader-sender-bar">
+    <div v-else class="reader-shell">
+      <!-- Sticky Telegram-style Chat Header -->
+      <header class="chat-header">
+        <div class="chat-peer">
+          <span
+            class="avatar avatar-chat"
+            :style="avatarStyle(peerName, m.source === 'temp')"
+          >
+            {{ peerInitial }}
+          </span>
+          <div class="chat-peer-meta">
+            <div class="chat-peer-top">
+              <strong class="truncate">{{ peerName }}</strong>
               <span
-                class="avatar avatar-sm"
-                :style="avatarStyle(sender(m), m.source === 'temp')"
+                class="chat-channel-tag"
+                :class="{ temp: m.source === 'temp' }"
               >
-                {{ senderInitial(m) }}
+                {{ headerChannelTag }}
               </span>
-              <div class="reader-sender-meta">
-                <div class="reader-sender-line">
-                  <b>{{ sender(m) }}</b>
-                  <button
-                    v-if="m.senderAddress && m.senderAddress !== sender(m)"
-                    type="button"
-                    class="sender-copy-btn"
-                    :class="{ copied: copiedField === 'sender' }"
-                    title="点击复制发件人地址"
-                    @click="copySender(m.senderAddress)"
-                  >
-                    <span>&lt;{{ m.senderAddress }}&gt;</span>
-                    <Icon
-                      :name="copiedField === 'sender' ? 'check' : 'copy'"
-                      :size="11"
-                    />
-                  </button>
-                </div>
-                <button
-                  v-if="m.recipient"
-                  type="button"
-                  class="recipient-pill"
-                  :class="{ copied: copiedField === 'recipient' }"
-                  title="点击复制收件地址"
-                  @click="copyRecipient(m.recipient)"
-                >
-                  <span>收件至：{{ m.recipient }}</span>
-                  <Icon
-                    :name="copiedField === 'recipient' ? 'check' : 'copy'"
-                    :size="11"
-                  />
-                </button>
-              </div>
             </div>
-          </header>
+            <div class="chat-peer-sub">
+              <button
+                v-if="peerAddress"
+                type="button"
+                class="chat-peer-addr"
+                :class="{ copied: copiedField === 'peer' }"
+                title="点击复制对方邮箱地址"
+                @click="copyPeerAddr"
+              >
+                <span class="truncate">{{ peerAddress }}</span>
+                <Icon
+                  :name="copiedField === 'peer' ? 'check' : 'copy'"
+                  :size="11"
+                />
+              </button>
+              <span v-if="totalPeerCount > 1" class="chat-peer-count tabular">
+                · {{ totalPeerCount }} 条往来
+              </span>
+            </div>
+          </div>
+        </div>
 
-          <div v-if="code" class="salt-card otp-bar">
-            <div class="otp-left">
-              <Icon name="key" :size="16" class="otp-glyph" />
-              <span class="otp-label">验证码</span>
-              <strong class="otp-value mono">{{ code }}</strong>
-            </div>
-            <button type="button" class="tonal" @click="copyCode">
-              <Icon
-                :name="copiedField === 'code' ? 'check' : 'copy'"
-                :size="14"
-              />
-              <span>{{ copiedField === "code" ? "已复制" : "复制" }}</span>
+        <div class="chat-head-acts">
+          <div
+            v-if="totalPeerCount > 1"
+            class="chat-mode-switch"
+            role="tablist"
+            aria-label="阅读视图"
+          >
+            <button
+              type="button"
+              class="chat-mode-btn"
+              :class="{ active: s.readerMode === 'chat' }"
+              @click="setReaderMode('chat')"
+            >
+              对话
+            </button>
+            <button
+              type="button"
+              class="chat-mode-btn"
+              :class="{ active: s.readerMode === 'single' }"
+              @click="setReaderMode('single')"
+            >
+              单封
             </button>
           </div>
 
-          <div v-if="verificationLink" class="salt-card otp-bar">
-            <div class="otp-left">
-              <Icon name="external" :size="15" class="otp-glyph" />
-              <span class="otp-label">验证链接</span>
-              <small class="muted truncate" style="max-width: 420px">
-                {{ verificationLink }}
-              </small>
-            </div>
-            <div class="row" style="gap: 6px; flex: none">
-              <button
-                type="button"
-                class="ghost"
-                @click="copyVerifyLink"
-              >
-                <Icon
-                  :name="copiedField === 'link' ? 'check' : 'copy'"
-                  :size="13"
-                />
-                <span>{{ copiedField === "link" ? "已复制" : "复制" }}</span>
-              </button>
-              <button
-                type="button"
-                class="tonal"
-                @click="open(verificationLink)"
-              >
-                <span>在浏览器打开</span>
-                <Icon name="external" :size="13" />
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            class="icon-btn chat-head-btn star-btn"
+            :class="{ starred: isStarred(m) }"
+            :title="isStarred(m) ? '取消收藏当前邮件 (S)' : '收藏当前邮件 (S)'"
+            :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
+            @click="toggleStar(m)"
+          >
+            <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="15" />
+          </button>
 
-          <MessageBody
-            :mail="m"
-            :force-light="forceLightPaper"
-            @shortcut="emit('shortcut', $event)"
-          />
+          <button
+            v-if="m.source === 'cloud'"
+            type="button"
+            class="icon-btn chat-head-btn"
+            title="转发当前邮件"
+            aria-label="转发当前邮件"
+            @click="forwardMail(m)"
+          >
+            <Icon name="forward" :size="15" />
+          </button>
 
-          <section v-if="m.attachments.length" class="salt-card att-card">
-            <div class="att-head">
-              <Icon name="paperclip" :size="14" />
-              <span>附件 · {{ m.attachments.length }}</span>
+          <button
+            type="button"
+            class="icon-btn chat-head-btn"
+            title="复制当前邮件正文"
+            aria-label="复制正文"
+            @click="copyMailBody(m)"
+          >
+            <Icon
+              :name="copiedField === `body:${keyOf(m)}` ? 'check' : 'copy'"
+              :size="14"
+            />
+          </button>
+
+          <button
+            v-if="s.resolvedTheme === 'dark' && hasAnyHtml"
+            type="button"
+            class="icon-btn chat-head-btn"
+            :title="forceLightPaper ? '切换回暗色正文' : '切换为白纸正文'"
+            aria-label="切换正文底色"
+            @click="forceLightPaper = !forceLightPaper"
+          >
+            <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="15" />
+          </button>
+
+          <button
+            v-if="m.unread"
+            type="button"
+            class="icon-btn chat-head-btn"
+            title="标记当前邮件已读"
+            aria-label="标为已读"
+            @click="mark(m)"
+          >
+            <Icon name="check" :size="15" />
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn chat-head-btn danger-hover"
+            title="删除当前邮件"
+            aria-label="删除邮件"
+            @click="remove(m)"
+          >
+            <Icon name="trash" :size="15" />
+          </button>
+        </div>
+      </header>
+
+      <!-- Telegram-style Conversation Stream -->
+      <div ref="chatScroll" class="chat-stage chat-stream scroll">
+        <div class="chat-feed">
+          <template v-for="b in renderBubbles" :key="b.key">
+            <div v-if="b.showDate" class="chat-date-divider">
+              <span class="chat-date-pill">{{ b.dateText }}</span>
             </div>
+
             <div
-              v-for="{ row: a, key } in attachments"
-              :key="key"
-              class="att-row"
+              class="chat-msg-row"
+              :class="[
+                b.direction,
+                {
+                  'group-first': b.isFirstInGroup,
+                  'group-last': b.isLastInGroup,
+                  'is-rich': b.rich,
+                },
+              ]"
+              :data-bubble-key="b.key"
             >
-              <div class="att-info">
-                <b>{{ a.filename || "未命名附件" }}</b>
-                <small class="muted">
-                  {{ a.mimeType || "未知类型" }} · {{ formatBytes(a.size) }}
-                </small>
+              <!-- Incoming contact avatar aligned to last bubble in group -->
+              <div v-if="b.direction === 'in'" class="chat-avatar-col">
+                <span
+                  v-if="b.isLastInGroup"
+                  class="avatar avatar-bubble"
+                  :style="avatarStyle(sender(b.mail), b.mail.source === 'temp')"
+                >
+                  {{ senderInitial(b.mail) }}
+                </span>
               </div>
-              <button
-                v-if="m.source === 'cloud' && a.key"
-                type="button"
-                class="tonal"
-                @click="download(a.key, a.filename)"
+
+              <article
+                class="chat-bubble"
+                :class="[
+                  b.direction,
+                  {
+                    rich: b.rich,
+                    selected: b.isSelected && renderBubbles.length > 1,
+                    'tail-in': b.direction === 'in' && b.isLastInGroup,
+                    'tail-out': b.direction === 'out' && b.isLastInGroup,
+                  },
+                ]"
+                @click="selectBubble(b.mail)"
               >
-                <Icon name="download" :size="14" />
-                <span>下载</span>
-              </button>
-              <button
-                v-else-if="m.source === 'temp' && s.cfg.tempMail"
-                type="button"
-                @click="open(s.cfg.tempMail!.url)"
-              >
-                <span>在原版网页查看</span>
-                <Icon name="external" :size="13" />
-              </button>
+                <!-- Subject line (only shown when non-empty & distinct) -->
+                <div v-if="b.subjectLabel" class="bubble-subject">
+                  <span>{{ b.subjectLabel }}</span>
+                </div>
+
+                <!-- Inline OTP verification code strip -->
+                <div v-if="b.code" class="bubble-otp">
+                  <div class="bubble-otp-left">
+                    <Icon name="key" :size="14" class="otp-glyph" />
+                    <span class="bubble-otp-label">验证码</span>
+                    <strong class="bubble-otp-val mono">{{ b.code }}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    class="tonal bubble-mini-btn"
+                    @click.stop="copyMailCode(b.mail, b.code)"
+                  >
+                    <Icon
+                      :name="copiedField === `code:${b.key}` ? 'check' : 'copy'"
+                      :size="12"
+                    />
+                    <span>{{
+                      copiedField === `code:${b.key}` ? "已复制" : "复制"
+                    }}</span>
+                  </button>
+                </div>
+
+                <!-- Inline verification link strip -->
+                <div v-if="b.verifyLink" class="bubble-otp bubble-link-row">
+                  <div class="bubble-otp-left">
+                    <Icon name="external" :size="13" class="otp-glyph" />
+                    <span class="bubble-otp-label">验证链接</span>
+                    <small class="muted truncate bubble-link-url">
+                      {{ b.verifyLink }}
+                    </small>
+                  </div>
+                  <div class="row" style="gap: 4px; flex: none">
+                    <button
+                      type="button"
+                      class="ghost bubble-mini-btn"
+                      @click.stop="copyMailLink(b.mail, b.verifyLink)"
+                    >
+                      <Icon
+                        :name="
+                          copiedField === `link:${b.key}` ? 'check' : 'copy'
+                        "
+                        :size="12"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      class="tonal bubble-mini-btn"
+                      @click.stop="open(b.verifyLink)"
+                    >
+                      <span>打开</span>
+                      <Icon name="external" :size="11" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Rich HTML body vs compact inline Telegram text -->
+                <div v-if="b.rich" class="bubble-rich-body">
+                  <MessageBody
+                    :mail="b.mail"
+                    :force-light="forceLightPaper"
+                    :embedded="true"
+                    @shortcut="emit('shortcut', $event)"
+                  />
+                </div>
+                <div v-else class="bubble-text">
+                  <template
+                    v-for="(part, i) in textParts(b.plainText || '(无正文内容)')"
+                    :key="i"
+                  >
+                    <a
+                      v-if="safeLink(part, true)"
+                      href="#"
+                      @click.stop.prevent="open(part)"
+                    >
+                      {{ part }}
+                    </a>
+                    <template v-else>{{ part }}</template>
+                  </template>
+                </div>
+
+                <!-- Compact Attachments inside bubble -->
+                <div v-if="b.attachments.length" class="bubble-atts">
+                  <div
+                    v-for="{ row: a, key: aKey } in b.attachments"
+                    :key="aKey"
+                    class="bubble-att-row"
+                  >
+                    <span class="bubble-att-icon">
+                      <Icon name="paperclip" :size="13" />
+                    </span>
+                    <div class="bubble-att-info">
+                      <b class="truncate">{{ a.filename || "未命名附件" }}</b>
+                      <small class="muted">{{ formatBytes(a.size) }}</small>
+                    </div>
+                    <button
+                      v-if="b.mail.source === 'cloud' && a.key"
+                      type="button"
+                      class="ghost bubble-mini-btn"
+                      @click.stop="download(a.key, a.filename)"
+                    >
+                      <Icon name="download" :size="13" />
+                    </button>
+                    <button
+                      v-else-if="b.mail.source === 'temp' && s.cfg.tempMail"
+                      type="button"
+                      class="ghost bubble-mini-btn"
+                      @click.stop="open(s.cfg.tempMail!.url)"
+                    >
+                      <Icon name="external" :size="12" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Telegram-style bottom-right timestamp & status -->
+                <div class="bubble-meta">
+                  <Icon
+                    v-if="isStarred(b.mail)"
+                    name="star-filled"
+                    :size="11"
+                    class="star-indicator"
+                  />
+                  <span v-if="b.mail.unread" class="bubble-unread-tag">
+                    未读
+                  </span>
+                  <time class="tabular">{{ b.clock }}</time>
+                  <Icon
+                    v-if="b.direction === 'out'"
+                    name="check-double"
+                    :size="13"
+                    class="bubble-sent-tick"
+                  />
+                </div>
+              </article>
+
+              <!-- Subtle side hover action pill -->
+              <div class="bubble-hover-acts">
+                <button
+                  type="button"
+                  class="bubble-hover-btn"
+                  :class="{ starred: isStarred(b.mail) }"
+                  :title="isStarred(b.mail) ? '取消收藏' : '收藏'"
+                  @click.stop="toggleStar(b.mail)"
+                >
+                  <Icon
+                    :name="isStarred(b.mail) ? 'star-filled' : 'star'"
+                    :size="12"
+                  />
+                </button>
+                <button
+                  type="button"
+                  class="bubble-hover-btn"
+                  title="复制文本"
+                  @click.stop="copyMailBody(b.mail)"
+                >
+                  <Icon
+                    :name="
+                      copiedField === `body:${b.key}` ? 'check' : 'copy'
+                    "
+                    :size="12"
+                  />
+                </button>
+                <button
+                  v-if="b.mail.source === 'cloud'"
+                  type="button"
+                  class="bubble-hover-btn"
+                  title="转发"
+                  @click.stop="forwardMail(b.mail)"
+                >
+                  <Icon name="forward" :size="12" />
+                </button>
+                <button
+                  v-if="b.mail.id > 0"
+                  type="button"
+                  class="bubble-hover-btn danger"
+                  title="删除"
+                  @click.stop="remove(b.mail)"
+                >
+                  <Icon name="trash" :size="12" />
+                </button>
+              </div>
             </div>
-          </section>
+          </template>
         </div>
       </div>
 
-      <footer v-if="m.tempAddress" class="glass-bar reader-footer">
+      <!-- Bottom Bar: Temp Box Actions or Telegram Composer -->
+      <footer v-if="m.tempAddress" class="tg-footer reader-footer">
         <div class="row">
           <button type="button" @click="copyTempAddress(m.tempAddress)">
             <Icon
@@ -513,50 +865,41 @@ function insertQuickEmoji(emoji: string) {
         </button>
       </footer>
 
-      <footer v-else class="glass-bar quick-reply-bar">
-        <div class="quick-reply-meta">
-          <span class="quick-reply-target truncate">
-            <Icon name="send" :size="12" />
-            <span>回复 {{ replyTarget || "收件人" }}</span>
-            <span v-if="replyAccount" class="muted">
-              · 使用 {{ replyAccount.email }}
-            </span>
-          </span>
-          <button
-            type="button"
-            class="ghost quick-reply-expand"
-            title="展开完整写信弹窗（支持抄送、密送与附件）"
-            @click="expandToCompose"
-          >
-            <Icon name="expand" :size="12" />
-            <span>完整写信</span>
-          </button>
-        </div>
-        <div class="quick-reply-box">
+      <footer v-else class="tg-footer tg-composer">
+        <div class="tg-composer-row">
           <EmojiPicker :disabled="s.sending" @select="insertQuickEmoji" />
           <textarea
             ref="quickInput"
             v-model="quickText"
             rows="1"
-            class="quick-reply-input scroll"
+            class="tg-composer-input scroll"
             :disabled="s.sending"
-            :placeholder="`快捷回复 ${replyTarget || ''}… (Ctrl+Enter 发送)`"
+            :placeholder="`发消息给 ${peerName}${replyAccount ? ` · 使用 ${replyAccount.email}` : ''} (Ctrl+Enter 发送)`"
             @input="resizeQuickInput"
             @keydown="onQuickKeydown"
           />
           <button
             type="button"
-            class="primary quick-reply-send"
+            class="icon-btn tg-expand-btn"
+            title="展开完整写信弹窗（支持抄送、密送与附件）"
+            aria-label="完整写信"
+            @click="expandToCompose"
+          >
+            <Icon name="expand" :size="15" />
+          </button>
+          <button
+            type="button"
+            class="primary tg-send-btn"
             :disabled="s.sending || !quickText.trim() || !replyAccount"
             title="发送回复 (Ctrl+Enter)"
+            aria-label="发送回复"
             @click="submitQuickReply"
           >
             <Icon
               :name="s.sending ? 'refresh' : 'send'"
-              :size="14"
+              :size="15"
               :class="{ spin: s.sending }"
             />
-            <span>{{ s.sending ? "发送中" : "发送" }}</span>
           </button>
         </div>
       </footer>

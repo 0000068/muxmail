@@ -65,6 +65,16 @@
   --salt-chip-bg: rgba(28, 25, 23, 0.065);
   --salt-chip-fg: #3a3632;
 
+  /* Telegram-style Conversation Canvas & Bubbles (Light) */
+  --chat-canvas: #efeee9;
+  --chat-dot: rgba(28, 25, 23, 0.055);
+  --chat-in-bg: #ffffff;
+  --chat-in-border: rgba(28, 25, 23, 0.09);
+  --chat-out-bg: #e4ebf3;
+  --chat-out-border: rgba(53, 88, 138, 0.16);
+  --chat-date-bg: rgba(28, 25, 23, 0.075);
+  --chat-date-fg: #5c5752;
+
   /* Razor-sharp architectural borders + tight micro-depth (zero fuzzy halo) */
   --salt-shadow-sm: 0 0 0 1px rgba(28, 25, 23, 0.085);
   --salt-shadow-btn:
@@ -164,6 +174,16 @@
   --salt-temp-soft: rgba(108, 201, 188, 0.16);
   --salt-chip-bg: rgba(255, 255, 255, 0.09);
   --salt-chip-fg: #dcdfe6;
+
+  /* Telegram-style Conversation Canvas & Bubbles (Dark) */
+  --chat-canvas: #25282d;
+  --chat-dot: rgba(255, 255, 255, 0.042);
+  --chat-in-bg: #32363c;
+  --chat-in-border: rgba(255, 255, 255, 0.095);
+  --chat-out-bg: #304156;
+  --chat-out-border: rgba(148, 182, 235, 0.22);
+  --chat-date-bg: rgba(255, 255, 255, 0.085);
+  --chat-date-fg: rgba(236, 239, 244, 0.72);
 
   /* Crisp dark depth (clean borders, zero muddy black fog) */
   --salt-shadow-sm: 0 0 0 1px var(--salt-stroke);

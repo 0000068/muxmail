@@ -25,7 +25,7 @@ You can connect **either one or both**, with bare-domain `https://` auto-complet
 
 ## Key Features
 
-- **Classic 3-Column Collapsible Workspace**: Permanent collapsible left navigation rail (Compose, All Inbox, Starred, Sent, per-account unread badges, 1-click temp mailbox generator & vault), focused full-height mail list, and an elevated floating reading stage.
+- **3-Column Layout + Telegram-Style Two-Way Chat Reader**: Permanent collapsible left navigation rail (Compose, All Inbox, Starred, Sent, per-account unread badges, 1-click temp mailbox generator & vault), focused full-height mail list, and a **Telegram-style two-way conversation canvas** (chronological incoming/outgoing bubbles grouped by contact & date pills, compact chat bubbles for short replies, auto-expanded rich HTML cards for newsletters/OTP mails, instant switch between Chat / Single view, and sleek bottom composer).
 - **Batch Management & Context Menus**: Toggle batch mode or use `Ctrl+Click` / `Shift+Click` (`Ctrl+A` select all) for batch mark-read and batch delete across both backends; 1-click mark-all-read, clear-all temp mailboxes, sort order toggle, and frosted right-click context menus.
 - **Starred Emails & 1-Click Inline OTP Copy**: Star any primary or temporary email (`S`) into your local Starred view; copy detected verification codes directly from the list row without even opening the email, and filter unread (`U`).
 - **Quick-Reply, Forward & Emoji Picker**: Bottom quick-reply bar locks to the incoming `accountId` (`Ctrl+Enter` to send); includes a built-in lightweight Emoji picker in both Quick-Reply and `ComposeModal` (`Ctrl+N`), plus Forward, Copy Body, Copy Verification Link, CC/BCC, and up to 10 attachments (10 MB).

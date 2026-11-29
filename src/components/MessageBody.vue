@@ -6,7 +6,11 @@ import { safeLink } from "../mail-format";
 import type { UnifiedMail } from "../types/mail";
 import Icon from "./Icon.vue";
 
-const p = defineProps<{ mail: UnifiedMail; forceLight?: boolean }>();
+const p = defineProps<{
+  mail: UnifiedMail;
+  forceLight?: boolean;
+  embedded?: boolean;
+}>();
 const emit = defineEmits<{ shortcut: [event: KeyboardEvent] }>();
 
 const once = ref(false);
@@ -30,6 +34,7 @@ const doc = computed(() =>
     (p.mail.source === "cloud" ? s.cfg.cloudMail : s.cfg.tempMail)?.url || "",
     once.value || !s.cfg.blockRemoteImages,
     useDarkSurface.value,
+    p.embedded,
   ),
 );
 
@@ -82,7 +87,7 @@ onBeforeUnmount(() => observer?.disconnect());
 
     <div
       class="mail-body-wrap"
-      :class="{ 'light-paper': !useDarkSurface }"
+      :class="{ 'light-paper': !useDarkSurface, embedded: p.embedded }"
     >
       <iframe
         ref="frame"
@@ -97,7 +102,7 @@ onBeforeUnmount(() => observer?.disconnect());
     </div>
   </template>
 
-  <div v-else class="salt-card plain">
+  <div v-else :class="p.embedded ? 'plain embedded' : 'salt-card plain'">
     <template v-for="(part, i) in parts" :key="i">
       <a v-if="safeLink(part, true)" href="#" @click.prevent="open(part)">
         {{ part }}

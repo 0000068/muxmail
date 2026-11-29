@@ -25,6 +25,7 @@ export function mailDocument(
   origin: string,
   allowImages: boolean,
   darkSurface: boolean,
+  compact = false,
 ) {
   // A template's contents have no browsing context. Neutralize resource-bearing
   // attributes BEFORE handing DOMPurify anything a browser could speculatively load.
@@ -122,7 +123,9 @@ export function mailDocument(
   const hrColor = darkSurface ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.08)";
   const codeBg = darkSurface ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)";
 
-  const css = `*{box-sizing:border-box}html,body{margin:0;overflow:hidden}body{padding:22px 24px;${palette}font:14.5px/1.7 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow-wrap:anywhere;display:flow-root}p:first-child{margin-top:0}p:last-child{margin-bottom:0}img,table{max-width:100%}img{height:auto;border-radius:6px}table{width:auto!important;table-layout:fixed;border-collapse:collapse}pre{white-space:pre-wrap;padding:12px 14px;border-radius:8px;background:${codeBg};font:13px/1.55 "Cascadia Mono",Consolas,monospace}code{padding:1px 5px;border-radius:4px;background:${codeBg};font-family:"Cascadia Mono",Consolas,monospace;font-size:.9em}blockquote{margin:10px 0;padding:2px 0 2px 14px;border-left:3px solid ${quoteBorder};color:${quoteText}}hr{border:0;border-top:1px solid ${hrColor};margin:16px 0}a{color:${linkColor};text-decoration:none}a:hover{text-decoration:underline}`;
+  const bodyPad = compact ? "10px 14px 12px" : "22px 24px";
+  const fontSize = compact ? "13.5px" : "14.5px";
+  const css = `*{box-sizing:border-box}html,body{margin:0;overflow:hidden}body{padding:${bodyPad};${palette}font:${fontSize}/1.65 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow-wrap:anywhere;display:flow-root}p:first-child{margin-top:0}p:last-child{margin-bottom:0}img,table{max-width:100%}img{height:auto;border-radius:6px}table{width:auto!important;table-layout:fixed;border-collapse:collapse}pre{white-space:pre-wrap;padding:12px 14px;border-radius:8px;background:${codeBg};font:13px/1.55 "Cascadia Mono",Consolas,monospace}code{padding:1px 5px;border-radius:4px;background:${codeBg};font-family:"Cascadia Mono",Consolas,monospace;font-size:.9em}blockquote{margin:10px 0;padding:2px 0 2px 14px;border-left:3px solid ${quoteBorder};color:${quoteText}}hr{border:0;border-top:1px solid ${hrColor};margin:16px 0}a{color:${linkColor};text-decoration:none}a:hover{text-decoration:underline}`;
   return {
     blocked,
     explicitColors,

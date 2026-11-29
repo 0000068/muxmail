@@ -90,25 +90,27 @@ button {
   border-radius: var(--salt-radius-pill);
   padding: 6px 13px;
   background: var(--salt-subtle-btn);
+  box-shadow: var(--salt-shadow-btn);
   color: var(--salt-text);
   line-height: 1.25;
   font-weight: 500;
   white-space: nowrap;
   transition:
-    background 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease,
-    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.18s var(--ease-spring),
+    transform 0.18s var(--ease-spring),
     opacity 0.14s ease;
 }
 
 button:hover:not(:disabled) {
   background: var(--salt-subtle-btn-hover);
+  box-shadow: var(--salt-shadow-btn-hover);
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.972);
-  opacity: 0.88;
+  transform: scale(0.968);
+  opacity: 0.92;
 }
 
 button:disabled,
@@ -126,44 +128,60 @@ textarea:focus-visible {
 }
 
 button.primary {
-  background: var(--salt-highlight);
+  background: var(--salt-primary-bg);
+  box-shadow: var(--salt-shadow-primary);
   color: #ffffff;
   font-weight: 550;
 }
 
 button.primary:hover:not(:disabled) {
-  background: var(--salt-highlight-hover);
+  background: var(--salt-primary-bg-hover);
+  box-shadow: var(--salt-shadow-primary-hover);
+  transform: translateY(-0.5px);
+}
+
+button.primary:active:not(:disabled) {
+  transform: scale(0.972) translateY(0);
 }
 
 button.ghost {
   background: transparent;
+  box-shadow: none;
 }
 
 button.ghost:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
 }
 
 button.tonal {
   background: var(--salt-highlight-soft);
+  box-shadow: inset 0 0 0 1px rgba(4, 112, 230, 0.12);
   color: var(--salt-highlight-text);
 }
 
 button.tonal:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--salt-highlight-soft-hover);
+  box-shadow:
+    inset 0 0 0 1px rgba(4, 112, 230, 0.18),
+    0 2px 6px rgba(4, 112, 230, 0.12);
 }
 
 button.danger-btn {
   background: var(--salt-danger-soft);
+  box-shadow: inset 0 0 0 1px rgba(196, 43, 28, 0.12);
   color: var(--salt-danger);
 }
 
 button.danger-btn:hover:not(:disabled) {
   background: var(--salt-danger);
+  box-shadow: 0 2px 8px rgba(196, 43, 28, 0.28);
   color: #ffffff;
 }
 
 button.connected-btn {
   background: var(--salt-success-soft);
+  box-shadow: inset 0 0 0 1px rgba(14, 138, 0, 0.14);
   color: var(--salt-success);
   font-weight: 600;
   opacity: 1;
@@ -181,11 +199,13 @@ button.icon-btn {
   padding: 0;
   border-radius: var(--salt-radius-btn);
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 button.icon-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
@@ -246,12 +266,14 @@ fieldset {
   flex: none;
   border-radius: var(--salt-radius-pill);
   background: transparent;
+  box-shadow: none;
   overflow: hidden;
-  transition: transform 0.14s ease;
+  transition: transform 0.16s var(--ease-spring);
 }
 
 .salt-switch:hover:not(:disabled) {
   background: transparent;
+  box-shadow: none;
 }
 
 .salt-switch:active:not(:disabled) {
@@ -328,7 +350,7 @@ fieldset {
   padding: 0 9px 0 11px;
   justify-content: space-between;
   background: var(--salt-input);
-  box-shadow: inset 0 0 0 1px var(--salt-stroke);
+  box-shadow: var(--salt-shadow-btn);
   border-radius: var(--salt-radius-btn);
   font-size: 12.5px;
   font-weight: 500;
@@ -336,7 +358,8 @@ fieldset {
 }
 
 .salt-select-trigger:hover:not(:disabled) {
-  background: var(--salt-well);
+  background: var(--salt-subtle-btn-hover);
+  box-shadow: var(--salt-shadow-btn-hover);
 }
 
 .salt-select.open .salt-select-trigger {
@@ -353,7 +376,7 @@ fieldset {
 
 .salt-select-caret {
   color: var(--salt-sub-text);
-  transition: transform 0.16s ease;
+  transition: transform 0.24s var(--ease-spring);
 }
 
 .salt-select.open .salt-select-caret {
@@ -362,7 +385,7 @@ fieldset {
 
 .salt-select-menu {
   position: absolute;
-  top: calc(100% + 5px);
+  top: calc(100% + 6px);
   left: 0;
   right: 0;
   min-width: 170px;
@@ -372,6 +395,7 @@ fieldset {
   background: var(--salt-popup);
   backdrop-filter: blur(22px) saturate(1.25);
   box-shadow: var(--salt-shadow-pop);
+  transform-origin: top center;
   z-index: 25;
   display: flex;
   flex-direction: column;
@@ -384,6 +408,7 @@ fieldset {
   justify-content: space-between;
   border-radius: var(--salt-radius-btn);
   background: transparent;
+  box-shadow: none;
   font-size: 12.5px;
   font-weight: 450;
   text-align: left;
@@ -391,10 +416,12 @@ fieldset {
 
 .salt-select-item:hover {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
 }
 
 .salt-select-item.active {
   background: var(--salt-highlight-soft);
+  box-shadow: none;
   color: var(--salt-highlight-text);
   font-weight: 600;
 }
@@ -514,30 +541,31 @@ fieldset {
   border-top: 1px solid var(--salt-divider);
 }
 
-/* ==================== TitleBar (38px Windows 11 × SaltUI) ==================== */
+/* ==================== TitleBar (42px Frameless Mica × SaltUI) ==================== */
 .titlebar {
-  height: 38px;
-  min-height: 38px;
+  height: 42px;
+  min-height: 42px;
   display: flex;
   align-items: center;
-  padding-left: 6px;
-  background: var(--salt-pane);
-  border-bottom: 1px solid var(--salt-divider);
+  padding-left: 8px;
+  background: var(--salt-bg);
   user-select: none;
   z-index: 20;
 }
 
 .titlebar-menu {
   width: 32px;
-  height: 28px;
+  height: 30px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 .titlebar-menu:hover {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
@@ -545,22 +573,8 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 0 8px 0 6px;
+  padding: 0 9px 0 7px;
   height: 100%;
-}
-
-.brand-mark {
-  width: 19px;
-  height: 19px;
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
-  background: var(--salt-highlight);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
-  pointer-events: none;
 }
 
 .titlebar-brand strong {
@@ -571,18 +585,20 @@ fieldset {
 }
 
 .titlebar-status {
-  height: 24px;
-  padding: 0 9px;
+  height: 25px;
+  padding: 0 10px;
   border-radius: var(--salt-radius-pill);
-  background: var(--salt-sub-bg-hover);
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-sm);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--salt-sub-text);
   gap: 6px;
 }
 
 .titlebar-status:hover {
-  background: var(--salt-well);
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-btn-hover);
   color: var(--salt-text);
 }
 
@@ -596,10 +612,12 @@ fieldset {
 
 .status-dot.online {
   background: var(--salt-success);
+  box-shadow: 0 0 0 2.5px var(--salt-success-soft);
 }
 
 .status-dot.error {
   background: var(--salt-danger);
+  box-shadow: 0 0 0 2.5px var(--salt-danger-soft);
 }
 
 .titlebar-drag {
@@ -607,24 +625,53 @@ fieldset {
   height: 100%;
 }
 
-.titlebar-tool {
-  width: 30px;
-  height: 28px;
-  padding: 0;
+.titlebar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   margin-right: 4px;
-  border-radius: 7px;
+}
+
+.titlebar-tool {
+  position: relative;
+  width: 31px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 .titlebar-tool:hover {
-  background: var(--salt-sub-bg-hover);
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-sm);
   color: var(--salt-text);
 }
 
 .titlebar-tool.active {
   background: var(--salt-warning-soft);
+  box-shadow: inset 0 0 0 1px rgba(157, 93, 0, 0.16);
   color: var(--salt-warning);
+}
+
+.tool-badge-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--salt-highlight);
+  box-shadow: 0 0 0 2px var(--salt-bg);
+}
+
+.titlebar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px 0 4px;
+  background: var(--salt-stroke-strong);
+  flex: none;
 }
 
 .win-controls {
@@ -638,11 +685,13 @@ fieldset {
   padding: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 .win-btn:hover {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
@@ -652,6 +701,7 @@ fieldset {
 
 .win-btn.close:hover {
   background: #e81123;
+  box-shadow: none;
   color: #ffffff;
 }
 
@@ -788,12 +838,14 @@ fieldset {
   padding: 0;
   border-radius: 6px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
   flex: none;
 }
 
 .input-eye-inline:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
@@ -842,31 +894,157 @@ fieldset {
   overflow: hidden;
 }
 
+/* Smooth GPU-friendly CSS Grid height accordion (zero layout snap) */
+.accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.28s var(--ease-spring),
+    opacity 0.2s ease,
+    margin-top 0.28s var(--ease-spring);
+}
+
+.accordion.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordion-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.accordion.allow-overflow.open .accordion-inner {
+  overflow: visible;
+}
+
+/* 2-Column Flagship SaltUI Desktop Settings */
 .modal-settings {
-  width: min(560px, 100%);
+  width: min(740px, 100%);
+  height: min(580px, 86dvh);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
 }
 
-.mail-swap-enter-active,
-.mail-swap-leave-active {
-  transition: opacity 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+.settings-head {
+  padding: 15px 18px 13px 20px;
+  border-bottom: 1px solid var(--salt-divider);
+  flex: none;
 }
 
-.mail-swap-enter-from {
-  opacity: 0;
-  transform: translateY(4px);
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 
-.mail-swap-leave-to {
-  opacity: 0;
-  transform: translateY(-3px);
+.settings-nav {
+  position: relative;
+  width: 176px;
+  flex: none;
+  padding: 12px 10px;
+  border-right: 1px solid var(--salt-divider);
+  background: var(--salt-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-/* ==================== Workspace (Telegram Desktop × SaltUI Dual Pane) ==================== */
+.settings-nav-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--salt-sub-bg);
+  box-shadow: var(--salt-shadow-thumb);
+  transform: translate3d(0, calc(var(--nav-idx, 0) * 40px), 0);
+  transition: transform 0.3s var(--ease-bounce);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.settings-nav-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  justify-content: flex-start;
+  gap: 9px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-sub-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-nav-btn:hover:not(.active) {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+  color: var(--salt-text);
+}
+
+.settings-nav-btn.active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-text);
+  font-weight: 600;
+}
+
+.settings-nav-btn.active .icon {
+  color: var(--salt-highlight-text);
+}
+
+.settings-nav-dot {
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--salt-highlight);
+  box-shadow: 0 0 0 2.5px var(--salt-highlight-soft);
+}
+
+.settings-nav-foot {
+  margin-top: auto;
+  padding: 10px 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--salt-tertiary-text);
+}
+
+.settings-body {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 20px 20px;
+  background: var(--salt-canvas);
+}
+
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ==================== Workspace (Layered Mica Shell × Elevated Reader Stage) ==================== */
 .workspace {
   display: flex;
   flex: 1;
   min-height: 0;
-  background: var(--salt-canvas);
+  background: var(--salt-bg);
 }
 
 .list-pane {
@@ -875,16 +1053,15 @@ fieldset {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--salt-pane);
-  border-right: 1px solid var(--salt-divider);
+  background: transparent;
 }
 
 .resize-handle {
   position: absolute;
-  top: 0;
+  top: 8px;
   right: -3px;
-  bottom: 0;
-  width: 6px;
+  bottom: 8px;
+  width: 7px;
   cursor: col-resize;
   touch-action: none;
   z-index: 6;
@@ -893,49 +1070,79 @@ fieldset {
 .resize-handle::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 50%;
   left: 2px;
-  width: 2px;
+  width: 3px;
+  height: 44px;
+  border-radius: 99px;
+  transform: translateY(-50%) scaleY(0.6);
   background: transparent;
-  transition: background 0.15s ease;
+  transition:
+    background 0.18s ease,
+    transform 0.22s var(--ease-spring);
 }
 
 .resize-handle:hover::after,
 .resize-handle.dragging::after {
   background: var(--salt-highlight);
+  transform: translateY(-50%) scaleY(1);
 }
 
 .list-controls {
   position: relative;
   z-index: 8;
-  padding: 10px 10px 9px;
+  padding: 6px 10px 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-bottom: 1px solid var(--salt-divider);
 }
 
-/* Search well */
-.search-well {
+.search-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 8px 0 11px;
-  border-radius: var(--salt-radius-btn);
+  gap: 6px;
+}
+
+/* Elevated Search Well */
+.search-well {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 35px;
+  padding: 0 7px 0 11px;
+  border-radius: 10px;
   background: var(--salt-input);
-  box-shadow: inset 0 0 0 1px var(--salt-stroke);
+  box-shadow: var(--salt-shadow-btn);
   transition:
-    background 0.14s ease,
-    box-shadow 0.14s ease;
+    background 0.16s ease,
+    box-shadow 0.2s var(--ease-spring);
 }
 
 .search-well:focus-within {
   background: var(--salt-input-focus);
   box-shadow:
-    inset 0 0 0 1px var(--salt-highlight),
-    0 0 0 3px var(--salt-highlight-ring);
+    inset 0 0 0 1.25px var(--salt-highlight),
+    0 0 0 3px var(--salt-highlight-ring),
+    0 2px 8px rgba(4, 112, 230, 0.1);
+}
+
+.top-refresh-btn {
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  flex: none;
+  border-radius: 10px;
+  background: var(--salt-subtle-btn);
+  box-shadow: var(--salt-shadow-btn);
+  color: var(--salt-sub-text);
+}
+
+.top-refresh-btn:hover:not(:disabled) {
+  background: var(--salt-subtle-btn-hover);
+  box-shadow: var(--salt-shadow-btn-hover);
+  color: var(--salt-text);
 }
 
 .search-icon {
@@ -979,8 +1186,9 @@ fieldset {
   grid-auto-columns: 1fr;
   padding: 3px;
   gap: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--salt-well);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
 .segments.sliding .seg-slider {
@@ -989,21 +1197,23 @@ fieldset {
   bottom: 3px;
   left: 3px;
   width: calc((100% - 6px) / var(--seg-count, 3));
-  border-radius: 7px;
+  border-radius: 7.5px;
   background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-thumb);
-  transform: translateX(calc(var(--seg-idx, 0) * 100%));
-  transition: transform 0.24s cubic-bezier(0.32, 0.96, 0.44, 1);
+  transform: translate3d(calc(var(--seg-idx, 0) * 100%), 0, 0);
+  transition: transform 0.32s var(--ease-bounce);
+  will-change: transform;
   pointer-events: none;
 }
 
 .seg-btn {
   position: relative;
   z-index: 1;
-  height: 28px;
+  height: 29px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 7.5px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 12.5px;
   font-weight: 500;
@@ -1012,11 +1222,13 @@ fieldset {
 
 .seg-btn:hover:not(.active) {
   background: transparent;
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .seg-btn.active {
   background: transparent;
+  box-shadow: none;
   color: var(--salt-text);
   font-weight: 600;
 }
@@ -1045,6 +1257,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding-top: 2px;
 }
 
 .mini-pills {
@@ -1064,11 +1277,12 @@ fieldset {
   bottom: 2px;
   left: 2px;
   width: calc((100% - 4px) / var(--seg-count, 2));
-  border-radius: 6px;
+  border-radius: 6.5px;
   background: var(--salt-popup-solid);
   box-shadow: var(--salt-shadow-thumb);
-  transform: translateX(calc(var(--seg-idx, 0) * 100%));
-  transition: transform 0.22s cubic-bezier(0.32, 0.96, 0.44, 1);
+  transform: translate3d(calc(var(--seg-idx, 0) * 100%), 0, 0);
+  transition: transform 0.3s var(--ease-bounce);
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -1077,8 +1291,9 @@ fieldset {
   z-index: 1;
   height: 28px;
   padding: 0 11px;
-  border-radius: 6px;
+  border-radius: 6.5px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 12px;
   font-weight: 500;
@@ -1086,11 +1301,13 @@ fieldset {
 
 .mini-pill:hover:not(.active) {
   background: transparent;
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .mini-pill.active {
   background: transparent;
+  box-shadow: none;
   color: var(--salt-text);
   font-weight: 600;
 }
@@ -1098,10 +1315,16 @@ fieldset {
 /* Mail list rows */
 .messages {
   flex: 1;
-  padding: 6px 8px 10px;
+  padding: 2px 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+}
+
+.messages-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 /* Shimmer skeleton rows while loading */
@@ -1183,12 +1406,16 @@ fieldset {
   gap: 11px;
   width: 100%;
   padding: 10px 11px 10px 13px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
+  box-shadow: 0 0 0 1px transparent;
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition: background 0.14s ease;
+  transition:
+    background 0.18s ease,
+    box-shadow 0.22s var(--ease-spring),
+    transform 0.18s var(--ease-spring);
 }
 
 .mail-row:focus-visible {
@@ -1197,17 +1424,29 @@ fieldset {
 }
 
 .mail-row:hover {
-  background: var(--salt-sub-bg-hover);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.05);
 }
 
-.mail-row.selected {
+[data-theme="dark"] .mail-row:hover {
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.055);
+}
+
+.mail-row:active {
+  transform: scale(0.986);
+}
+
+.mail-row.selected,
+.mail-row.selected:hover {
   background: var(--salt-selected);
+  box-shadow: var(--salt-shadow-selected);
 }
 
 .mail-row::before {
   content: "";
   position: absolute;
-  left: 3px;
+  left: 4px;
   top: 15px;
   bottom: 15px;
   width: 3px;
@@ -1216,8 +1455,8 @@ fieldset {
   transform: scaleY(0);
   opacity: 0;
   transition:
-    transform 0.2s cubic-bezier(0.32, 0.96, 0.44, 1),
-    opacity 0.16s ease;
+    transform 0.26s var(--ease-bounce),
+    opacity 0.18s ease;
 }
 
 .mail-row.selected::before {
@@ -1229,26 +1468,26 @@ fieldset {
   position: absolute;
   right: 8px;
   top: 50%;
-  transform: translateY(-50%) translateX(4px);
+  transform: translate3d(5px, -50%, 0);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--salt-popup);
-  box-shadow: var(--salt-shadow-sm);
+  box-shadow: var(--salt-shadow-btn);
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 0.14s ease,
-    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.16s ease,
+    transform 0.22s var(--ease-spring);
 }
 
 .mail-row:hover .row-quick-actions,
 .mail-row:focus-within .row-quick-actions {
   opacity: 1;
   pointer-events: auto;
-  transform: translateY(-50%) translateX(0);
+  transform: translate3d(0, -50%, 0);
 }
 
 .mail-row:hover .mail-time,
@@ -1262,22 +1501,25 @@ fieldset {
   width: 26px;
   height: 26px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 .quick-icon-btn:hover {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .quick-icon-btn.danger:hover {
   background: var(--salt-danger-soft);
+  box-shadow: none;
   color: var(--salt-danger);
 }
 
-/* Theme-calibrated Morandi avatar */
+/* Tactile Morandi Ceramic Avatar */
 .avatar {
   position: relative;
   width: 40px;
@@ -1288,13 +1530,27 @@ fieldset {
   place-items: center;
   font-size: 15px;
   font-weight: 650;
-  background: hsl(var(--av-h, 210) 36% 86%);
-  color: hsl(var(--av-h, 210) 44% 32%);
+  background: linear-gradient(
+    145deg,
+    hsl(var(--av-h, 210) 44% 91%) 0%,
+    hsl(var(--av-h, 210) 38% 82%) 100%
+  );
+  color: hsl(var(--av-h, 210) 48% 30%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.72),
+    0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="dark"] .avatar {
-  background: hsl(var(--av-h, 210) 30% 28%);
-  color: hsl(var(--av-h, 210) 68% 82%);
+  background: linear-gradient(
+    145deg,
+    hsl(var(--av-h, 210) 34% 34%) 0%,
+    hsl(var(--av-h, 210) 28% 23%) 100%
+  );
+  color: hsl(var(--av-h, 210) 72% 84%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
 .avatar-sm {
@@ -1456,59 +1712,85 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-/* Left pane bottom bar with unified Split Button */
+/* Left pane bottom Primary Action Dock */
 .list-footer {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 9px 10px;
-}
-
-.list-footer-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  padding: 10px 10px 11px;
+  background: transparent;
+  border-top: 1px solid var(--salt-divider);
 }
 
 .split-btn {
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: stretch;
   border-radius: var(--salt-radius-pill);
+  box-shadow: var(--salt-shadow-primary);
   overflow: hidden;
+  transition:
+    box-shadow 0.2s var(--ease-spring),
+    transform 0.18s var(--ease-spring);
+}
+
+.split-btn:hover {
+  box-shadow: var(--salt-shadow-primary-hover);
+  transform: translateY(-0.5px);
 }
 
 .split-btn-main {
-  height: 34px;
-  padding: 0 13px 0 15px;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px 0 14px;
   border-radius: 0;
   box-shadow: none;
   font-size: 13px;
 }
 
+.split-btn-main:hover:not(:disabled),
+.split-btn-caret:hover:not(:disabled) {
+  box-shadow: none;
+  transform: none;
+}
+
 .split-btn-caret {
-  width: 30px;
-  height: 34px;
+  width: 32px;
+  height: 36px;
   padding: 0 2px 0 0;
   border-radius: 0;
   box-shadow: none;
   border-left: 1px solid rgba(255, 255, 255, 0.22);
 }
 
-.refresh-btn {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border-radius: var(--salt-radius-pill);
+.compose-dock-btn {
+  height: 36px;
+  padding: 0 14px;
+  flex: none;
+  font-size: 13px;
+  font-weight: 550;
   background: var(--salt-subtle-btn);
-  box-shadow: inset 0 0 0 1px var(--salt-stroke);
-  color: var(--salt-sub-text);
+  box-shadow: var(--salt-shadow-btn);
+  color: var(--salt-text);
 }
 
-.refresh-btn:hover:not(:disabled) {
+.compose-dock-btn:hover:not(:disabled) {
   background: var(--salt-subtle-btn-hover);
-  color: var(--salt-text);
+  box-shadow: var(--salt-shadow-btn-hover);
+  transform: translateY(-0.5px);
+}
+
+.compose-dock-btn .icon {
+  color: var(--salt-highlight-text);
+}
+
+.dock-full-btn {
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
 }
 
 .spin {
@@ -1523,14 +1805,15 @@ fieldset {
 
 .pop-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 10px;
-  min-width: 210px;
+  min-width: 216px;
   padding: 5px;
   border-radius: var(--salt-radius-card);
   background: var(--salt-popup);
   backdrop-filter: blur(22px) saturate(1.25);
   box-shadow: var(--salt-shadow-pop);
+  transform-origin: bottom left;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1543,26 +1826,32 @@ fieldset {
   padding: 8px 10px;
   border-radius: var(--salt-radius-btn);
   background: transparent;
+  box-shadow: none;
   font-size: 13px;
   font-weight: 450;
 }
 
 .pop-menu-item:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
 }
 
 .pop-menu-item .icon {
   color: var(--salt-sub-text);
 }
 
-/* ==================== Reader Pane ==================== */
+/* ==================== Floating Elevated Reader Stage ==================== */
 .reader {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  margin: 4px 8px 8px 0;
+  border-radius: 14px;
   background: var(--salt-canvas);
+  box-shadow: var(--salt-shadow-stage);
+  overflow: hidden;
 }
 
 .reader-shell {
@@ -1579,25 +1868,33 @@ fieldset {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 32px;
+  padding: 36px;
   text-align: center;
 }
 
 .empty-emblem {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  margin-bottom: 4px;
   display: grid;
   place-items: center;
   background: var(--salt-sub-bg);
   box-shadow: var(--salt-shadow-card);
-  color: var(--salt-sub-text);
+  color: var(--salt-highlight-text);
 }
 
 .empty-state h2 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   color: var(--salt-text);
+}
+
+.empty-subtitle {
+  font-size: 13px;
+  color: var(--salt-sub-text);
+  margin-top: -4px;
 }
 
 .shortcut-row {
@@ -1718,6 +2015,7 @@ fieldset {
   padding: 2px 9px;
   border-radius: var(--salt-radius-pill);
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 12px;
   font-weight: 500;
@@ -1725,11 +2023,13 @@ fieldset {
 
 .recipient-pill:hover {
   background: var(--salt-well);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .recipient-pill.copied {
   background: var(--salt-success-soft);
+  box-shadow: none;
   color: var(--salt-success);
 }
 
@@ -2068,11 +2368,13 @@ fieldset {
   padding: 0;
   border-radius: 5px;
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
 }
 
 .att-chip-rm:hover {
   background: var(--salt-danger-soft);
+  box-shadow: none;
   color: var(--salt-danger);
 }
 
@@ -2414,25 +2716,28 @@ fieldset {
   word-break: break-word;
 }
 
-/* v1.1 UX: unread pill, 1-click inline row OTP copy, sender copy */
+/* v1.1+ UX: unread pill, 1-click inline row OTP copy, sender copy */
 .unread-filter-btn {
   flex: none;
-  height: 22px;
-  padding: 0 8px;
+  height: 23px;
+  padding: 0 9px;
   border-radius: var(--salt-radius-pill);
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .unread-filter-btn:hover {
-  background: var(--salt-subtle-btn);
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .unread-filter-btn.active {
-  background: var(--salt-highlight);
+  background: var(--salt-primary-bg);
+  box-shadow: var(--salt-shadow-primary);
   color: #ffffff;
   font-weight: 600;
 }
@@ -2441,10 +2746,11 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 19px;
+  height: 20px;
   padding: 0 7px;
   border-radius: var(--salt-radius-pill);
   background: var(--salt-highlight-soft);
+  box-shadow: inset 0 0 0 1px rgba(4, 112, 230, 0.14);
   color: var(--salt-highlight-text);
   font-size: 11px;
   font-weight: 650;
@@ -2452,12 +2758,14 @@ fieldset {
 }
 
 .otp-chip-inline:hover {
-  background: var(--salt-highlight);
+  background: var(--salt-primary-bg);
+  box-shadow: var(--salt-shadow-primary);
   color: #ffffff;
 }
 
 .otp-chip-inline.copied {
   background: var(--salt-success-soft);
+  box-shadow: inset 0 0 0 1px rgba(14, 138, 0, 0.16);
   color: var(--salt-success);
 }
 
@@ -2469,18 +2777,21 @@ fieldset {
   padding: 0 7px;
   border-radius: var(--salt-radius-pill);
   background: transparent;
+  box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 12px;
   font-weight: 450;
 }
 
 .sender-copy-btn:hover {
-  background: var(--salt-subtle-btn);
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
   color: var(--salt-text);
 }
 
 .sender-copy-btn.copied {
   background: var(--salt-success-soft);
+  box-shadow: none;
   color: var(--salt-success);
 }
 
@@ -2489,18 +2800,28 @@ fieldset {
   .guide-kbd-grid {
     grid-template-columns: 1fr;
   }
+
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--salt-divider);
+  }
 }
 
-/* ==================== Drawer & Modals ==================== */
+/* ==================== Drawer & Modals (GPU-Composited Silky Motion) ==================== */
 .scrim,
 .overlay {
   position: fixed;
-  inset: 38px 0 0;
+  inset: 42px 0 0;
   z-index: 30;
   display: grid;
   place-items: center;
   background: var(--salt-scrim);
-  backdrop-filter: blur(4px);
+  will-change: opacity;
 }
 
 .overlay {
@@ -2513,12 +2834,16 @@ fieldset {
   height: 100%;
   width: min(336px, 88vw);
   padding: 16px;
+  border-radius: 0 16px 16px 0;
   background: var(--salt-bg);
   border-right: 1px solid var(--salt-stroke);
-  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.24);
+  box-shadow:
+    16px 0 44px rgba(0, 0, 0, 0.22),
+    2px 0 10px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  will-change: transform;
 }
 
 .drawer-head {
@@ -2548,6 +2873,7 @@ fieldset {
   padding: 10px 13px;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
@@ -2555,6 +2881,7 @@ fieldset {
 
 .drawer-list-btn:hover {
   background: var(--salt-sub-bg-hover);
+  box-shadow: none;
 }
 
 .drawer-list-btn:active:not(:disabled) {
@@ -2572,6 +2899,7 @@ fieldset {
 .drawer-list-btn.active {
   color: var(--salt-highlight-text);
   background: var(--salt-highlight-soft);
+  box-shadow: none;
 }
 
 .drawer-list-btn.active .icon {
@@ -2594,6 +2922,7 @@ fieldset {
   justify-content: flex-start;
   padding: 0;
   background: transparent;
+  box-shadow: none;
   font-size: 12.5px;
   font-weight: 550;
   text-align: left;
@@ -2603,6 +2932,7 @@ fieldset {
 
 .mailbox-addr:hover {
   background: transparent;
+  box-shadow: none;
   color: var(--salt-highlight-text);
 }
 
@@ -2703,57 +3033,95 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Transitions: SaltUI silky motion suite */
-.page-enter-active,
+/* Transitions: GPU-Composited SaltUI Silky Spring Motion Suite */
+.page-enter-active {
+  transition:
+    opacity 0.28s var(--ease-spring),
+    transform 0.3s var(--ease-spring);
+  will-change: transform, opacity;
+}
+
 .page-leave-active {
   transition:
-    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.14s var(--ease-exit),
+    transform 0.14s var(--ease-exit);
+  will-change: transform, opacity;
 }
 
 .page-enter-from {
   opacity: 0;
-  transform: translateY(8px) scale(0.99);
+  transform: translate3d(0, 10px, 0) scale(0.99);
 }
 
 .page-leave-to {
   opacity: 0;
-  transform: translateY(-4px) scale(0.995);
+  transform: translate3d(0, -4px, 0) scale(0.995);
 }
 
 .mail-enter {
-  animation: mail-in 0.17s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mail-in 0.26s var(--ease-spring) both;
+  will-change: transform, opacity;
 }
 
 @keyframes mail-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(0, 10px, 0) scale(0.992);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-.slide-down-enter-active,
+.tab-pane-enter {
+  animation: tab-pane-in 0.24s var(--ease-spring) both;
+  will-change: transform, opacity;
+}
+
+@keyframes tab-pane-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.slide-down-enter-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s var(--ease-spring);
+}
+
 .slide-down-leave-active {
   transition:
-    opacity 0.16s ease,
-    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.14s var(--ease-exit),
+    transform 0.16s var(--ease-exit);
 }
 
 .slide-down-enter-from,
 .slide-down-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translate3d(0, -6px, 0);
 }
 
-.drawer-enter-active,
-.drawer-leave-active,
-.drawer-enter-active .drawer,
+.drawer-enter-active {
+  transition: opacity 0.26s ease;
+}
+
+.drawer-leave-active {
+  transition: opacity 0.2s var(--ease-exit);
+}
+
+.drawer-enter-active .drawer {
+  transition: transform 0.34s var(--ease-spring);
+}
+
 .drawer-leave-active .drawer {
-  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s var(--ease-exit);
 }
 
 .drawer-enter-from,
@@ -2763,19 +3131,29 @@ fieldset {
 
 .drawer-enter-from .drawer,
 .drawer-leave-to .drawer {
-  transform: translateX(-100%);
+  transform: translate3d(-100%, 0, 0);
 }
 
-.modal-enter-active,
+.modal-enter-active {
+  transition: opacity 0.22s ease;
+}
+
 .modal-leave-active {
-  transition: opacity 0.18s ease;
+  transition: opacity 0.16s var(--ease-exit);
 }
 
-.modal-enter-active .modal,
+.modal-enter-active .modal {
+  transition:
+    transform 0.3s var(--ease-spring),
+    opacity 0.22s ease;
+  will-change: transform, opacity;
+}
+
 .modal-leave-active .modal {
   transition:
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.18s ease;
+    transform 0.16s var(--ease-exit),
+    opacity 0.15s var(--ease-exit);
+  will-change: transform, opacity;
 }
 
 .modal-enter-from,
@@ -2785,38 +3163,49 @@ fieldset {
 
 .modal-enter-from .modal {
   opacity: 0;
-  transform: translateY(10px) scale(0.96);
+  transform: translate3d(0, 14px, 0) scale(0.955);
 }
 
 .modal-leave-to .modal {
   opacity: 0;
-  transform: translateY(4px) scale(0.98);
+  transform: translate3d(0, 6px, 0) scale(0.975);
 }
 
-.pop-enter-active,
+.pop-enter-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.24s var(--ease-spring);
+  will-change: transform, opacity;
+}
+
 .pop-leave-active {
   transition:
-    opacity 0.15s ease,
-    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.12s var(--ease-exit),
+    transform 0.14s var(--ease-exit);
 }
 
 .pop-enter-from,
 .pop-leave-to {
   opacity: 0;
-  transform: translateY(4px) scale(0.97);
+  transform: translate3d(0, 6px, 0) scale(0.95);
 }
 
-.toast-enter-active,
+.toast-enter-active {
+  transition:
+    opacity 0.22s ease,
+    transform 0.3s var(--ease-spring);
+}
+
 .toast-leave-active {
   transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.16s var(--ease-exit),
+    transform 0.18s var(--ease-exit);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translate(-50%, 10px) scale(0.96);
+  transform: translate3d(-50%, 12px, 0) scale(0.95);
 }
 
 @media (max-width: 720px) {

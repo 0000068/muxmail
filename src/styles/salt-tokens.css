@@ -1,47 +1,54 @@
 /*
- * Authentic Moriafly/SaltUI v2 Desktop Tokens
- * Directly aligned with SaltColors.kt, SaltPalette.kt, SaltDimens.kt,
- * SaltShapes.desktop.kt, Button.kt, and PopupMenuStyle.kt.
+ * MuxMail · Elevated SaltUI v2 Desktop Design System
+ * 3-tier layered depth (Recessed Mica Shell -> Floating Stage -> Tactile Cards)
+ * paired with GPU-composited spring physics.
  */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  /* SaltColors.defaultLight() */
-  --salt-bg: #f3f3f3;
-  --salt-pane: #f5f5f5;
-  --salt-canvas: #f3f3f3;
-  --salt-sub-bg: rgba(255, 255, 255, 0.72);
-  --salt-sub-bg-solid: #fafafa;
-  --salt-sub-bg-hover: rgba(30, 23, 21, 0.045);
-  --salt-subtle-btn: rgba(30, 23, 21, 0.075);
-  --salt-subtle-btn-hover: rgba(30, 23, 21, 0.115);
-  --salt-well: rgba(30, 23, 21, 0.06);
-  --salt-well-hover: rgba(30, 23, 21, 0.095);
-  --salt-input: rgba(30, 23, 21, 0.045);
+  /* Layer 0: Soft matte outer chrome (TitleBar + Sidebar) */
+  --salt-bg: #eceef2;
+  --salt-pane: #eceef2;
+  /* Layer 1: Elevated floating reading stage */
+  --salt-canvas: #f8f9fb;
+  /* Layer 2: Crisp tactile cards, inputs & elevated surfaces */
+  --salt-sub-bg: #ffffff;
+  --salt-sub-bg-solid: #ffffff;
+  --salt-sub-bg-hover: rgba(15, 23, 42, 0.048);
+  --salt-subtle-btn: #ffffff;
+  --salt-subtle-btn-hover: #f5f7fa;
+  --salt-well: rgba(15, 23, 42, 0.06);
+  --salt-well-hover: rgba(15, 23, 42, 0.095);
+  --salt-input: #ffffff;
   --salt-input-focus: #ffffff;
-  --salt-popup: rgba(255, 255, 255, 0.92);
+  --salt-popup: rgba(255, 255, 255, 0.94);
   --salt-popup-solid: #ffffff;
-  --salt-popup-border: rgba(140, 140, 140, 0.18);
-  --salt-glass: rgba(245, 245, 245, 0.86);
-  --salt-scrim: rgba(0, 0, 0, 0.22);
+  --salt-popup-border: rgba(15, 23, 42, 0.1);
+  --salt-glass: rgba(248, 249, 251, 0.88);
+  --salt-scrim: rgba(15, 23, 42, 0.24);
 
+  /* Accent & Primary Specular Gradient */
   --salt-highlight: #0470e6;
   --salt-highlight-hover: #0362cb;
-  --salt-highlight-text: #0468d6;
+  --salt-highlight-text: #0464cf;
   --salt-highlight-soft: rgba(4, 112, 230, 0.1);
+  --salt-highlight-soft-hover: rgba(4, 112, 230, 0.16);
   --salt-highlight-ring: rgba(4, 112, 230, 0.22);
-  --salt-selected: rgba(4, 112, 230, 0.1);
+  --salt-selected: #ffffff;
+  --salt-primary-bg: linear-gradient(180deg, #1a84f6 0%, #0468d9 100%);
+  --salt-primary-bg-hover: linear-gradient(180deg, #278eff 0%, #0570e8 100%);
 
-  --salt-text: #1e1715;
-  --salt-sub-text: #737373;
-  --salt-tertiary-text: #8c8c8c;
+  /* Typography */
+  --salt-text: #181a1f;
+  --salt-sub-text: #626a76;
+  --salt-tertiary-text: #8a929e;
 
-  /* subText.copy(alpha = 0.15f) */
-  --salt-stroke: rgba(140, 140, 140, 0.18);
-  --salt-stroke-strong: rgba(140, 140, 140, 0.28);
-  --salt-divider: rgba(140, 140, 140, 0.14);
+  /* Hairlines & dividers */
+  --salt-stroke: rgba(15, 23, 42, 0.08);
+  --salt-stroke-strong: rgba(15, 23, 42, 0.15);
+  --salt-divider: rgba(15, 23, 42, 0.075);
 
-  /* SaltPalette Light */
+  /* Semantic palette */
   --salt-danger: #c42b1c;
   --salt-danger-soft: #fde7e9;
   --salt-success: #0e8a00;
@@ -49,72 +56,154 @@
   --salt-warning: #9d5d00;
   --salt-warning-soft: #fff4ce;
   --salt-temp: #0b7285;
-  --salt-temp-soft: rgba(11, 114, 133, 0.1);
+  --salt-temp-soft: rgba(11, 114, 133, 0.11);
 
-  /* SaltUI hairline elevation */
-  --salt-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 1px var(--salt-stroke);
-  --salt-shadow-card: 0 0 0 1px var(--salt-stroke);
-  --salt-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--salt-popup-border);
-  --salt-shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  /* Multi-layer tactile shadows & specular rims */
+  --salt-shadow-sm:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 0 0 1px var(--salt-stroke);
+  --salt-shadow-btn:
+    0 1px 2px rgba(15, 23, 42, 0.055),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --salt-shadow-btn-hover:
+    0 2px 6px rgba(15, 23, 42, 0.08),
+    0 0 0 1px rgba(15, 23, 42, 0.11),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --salt-shadow-primary:
+    0 2px 8px rgba(4, 112, 230, 0.28),
+    0 1px 2px rgba(4, 112, 230, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --salt-shadow-primary-hover:
+    0 4px 12px rgba(4, 112, 230, 0.34),
+    0 1px 3px rgba(4, 112, 230, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  --salt-shadow-stage:
+    0 2px 12px rgba(15, 23, 42, 0.055),
+    0 0 0 1px rgba(15, 23, 42, 0.065),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --salt-shadow-card:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 14px rgba(15, 23, 42, 0.035),
+    0 0 0 1px rgba(15, 23, 42, 0.065);
+  --salt-shadow-selected:
+    0 2px 8px rgba(15, 23, 42, 0.065),
+    0 0 0 1px rgba(4, 112, 230, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --salt-shadow-pop:
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 3px 10px rgba(15, 23, 42, 0.06),
+    0 0 0 1px var(--salt-popup-border);
+  --salt-shadow-thumb:
+    0 1px 3px rgba(15, 23, 42, 0.11),
+    0 1px 1px rgba(15, 23, 42, 0.05),
+    0 0 0 0.5px rgba(15, 23, 42, 0.06);
 
-  /* SaltShapes + SaltDimens */
+  /* Geometry */
   --salt-radius-sm: 6px;
-  --salt-radius-btn: 8px;
+  --salt-radius-btn: 9px;
   --salt-radius-card: 12px;
-  --salt-radius-modal: 14px;
+  --salt-radius-modal: 16px;
   --salt-radius-pill: 999px;
+
+  /* Silky GPU spring curves */
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-bounce: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  /* SaltColors.defaultDark() — pure neutral #202020 + 0x08FFFFFF subBackground + #303030 popup */
-  --salt-bg: #202020;
-  --salt-pane: #1d1d1d;
-  --salt-canvas: #1a1a1a;
-  --salt-sub-bg: rgba(255, 255, 255, 0.042);
-  --salt-sub-bg-solid: #282828;
-  --salt-sub-bg-hover: rgba(255, 255, 255, 0.06);
-  --salt-subtle-btn: rgba(235, 238, 241, 0.08);
-  --salt-subtle-btn-hover: rgba(235, 238, 241, 0.125);
-  --salt-well: rgba(0, 0, 0, 0.28);
-  --salt-well-hover: rgba(0, 0, 0, 0.36);
-  --salt-input: rgba(0, 0, 0, 0.22);
-  --salt-input-focus: rgba(255, 255, 255, 0.055);
-  --salt-popup: rgba(48, 48, 48, 0.9);
-  --salt-popup-solid: #303030;
-  /* PopupMenuDefaults.style: Color.White.copy(alpha = 0.16f) */
-  --salt-popup-border: rgba(255, 255, 255, 0.14);
-  --salt-glass: rgba(29, 29, 29, 0.88);
-  --salt-scrim: rgba(0, 0, 0, 0.46);
+  /* Layer 0: Deep obsidian-neutral outer chrome */
+  --salt-bg: #16171b;
+  --salt-pane: #16171b;
+  /* Layer 1: Elevated floating reading stage */
+  --salt-canvas: #1f2126;
+  /* Layer 2: Tactile elevated cards & surfaces */
+  --salt-sub-bg: #272a30;
+  --salt-sub-bg-solid: #2b2e35;
+  --salt-sub-bg-hover: rgba(255, 255, 255, 0.055);
+  --salt-subtle-btn: #2c2f36;
+  --salt-subtle-btn-hover: #343841;
+  --salt-well: rgba(0, 0, 0, 0.34);
+  --salt-well-hover: rgba(0, 0, 0, 0.44);
+  --salt-input: #22242a;
+  --salt-input-focus: #272a31;
+  --salt-popup: rgba(42, 45, 52, 0.95);
+  --salt-popup-solid: #31353e;
+  --salt-popup-border: rgba(255, 255, 255, 0.12);
+  --salt-glass: rgba(31, 33, 38, 0.88);
+  --salt-scrim: rgba(0, 0, 0, 0.52);
 
-  --salt-highlight: #0088ff;
-  --salt-highlight-hover: #1e96ff;
+  /* Accent & Primary Specular Gradient */
+  --salt-highlight: #0a84ff;
+  --salt-highlight-hover: #2494ff;
   --salt-highlight-text: #5cb3ff;
-  --salt-highlight-soft: rgba(0, 136, 255, 0.15);
-  --salt-highlight-ring: rgba(0, 136, 255, 0.3);
-  --salt-selected: rgba(255, 255, 255, 0.08);
+  --salt-highlight-soft: rgba(10, 132, 255, 0.16);
+  --salt-highlight-soft-hover: rgba(10, 132, 255, 0.24);
+  --salt-highlight-ring: rgba(10, 132, 255, 0.32);
+  --salt-selected: #292d35;
+  --salt-primary-bg: linear-gradient(180deg, #2197ff 0%, #0074e0 100%);
+  --salt-primary-bg-hover: linear-gradient(180deg, #35a3ff 0%, #0d82ee 100%);
 
-  --salt-text: #ebeef1;
-  --salt-sub-text: rgba(225, 230, 235, 0.72);
-  --salt-tertiary-text: rgba(225, 230, 235, 0.46);
+  /* Typography */
+  --salt-text: #eef1f5;
+  --salt-sub-text: rgba(226, 232, 240, 0.68);
+  --salt-tertiary-text: rgba(226, 232, 240, 0.44);
 
-  /* subText.copy(alpha = 0.1f) */
-  --salt-stroke: rgba(225, 230, 235, 0.095);
-  --salt-stroke-strong: rgba(225, 230, 235, 0.15);
-  --salt-divider: rgba(225, 230, 235, 0.07);
+  /* Hairlines & dividers */
+  --salt-stroke: rgba(255, 255, 255, 0.085);
+  --salt-stroke-strong: rgba(255, 255, 255, 0.15);
+  --salt-divider: rgba(255, 255, 255, 0.068);
 
-  /* SaltPalette Dark */
+  /* Semantic palette */
   --salt-danger: #ff99a4;
-  --salt-danger-soft: rgba(255, 153, 164, 0.13);
+  --salt-danger-soft: rgba(255, 153, 164, 0.14);
   --salt-success: #7ee288;
-  --salt-success-soft: rgba(184, 242, 169, 0.13);
+  --salt-success-soft: rgba(126, 226, 136, 0.14);
   --salt-warning: #f5cc42;
-  --salt-warning-soft: rgba(252, 225, 0, 0.12);
+  --salt-warning-soft: rgba(245, 204, 66, 0.14);
   --salt-temp: #5ccce0;
-  --salt-temp-soft: rgba(92, 204, 224, 0.13);
+  --salt-temp-soft: rgba(92, 204, 224, 0.15);
 
-  --salt-shadow-sm: 0 0 0 1px var(--salt-stroke);
-  --salt-shadow-card: 0 0 0 1px var(--salt-stroke);
-  --salt-shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.46), 0 0 0 1px var(--salt-popup-border);
-  --salt-shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  /* Multi-layer dark depth + top edge specular sheen */
+  --salt-shadow-sm:
+    0 1px 2px rgba(0, 0, 0, 0.24),
+    0 0 0 1px var(--salt-stroke);
+  --salt-shadow-btn:
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --salt-shadow-btn-hover:
+    0 2px 8px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --salt-shadow-primary:
+    0 2px 10px rgba(0, 132, 255, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --salt-shadow-primary-hover:
+    0 4px 14px rgba(0, 132, 255, 0.42),
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --salt-shadow-stage:
+    0 6px 24px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(255, 255, 255, 0.075),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --salt-shadow-card:
+    0 2px 10px rgba(0, 0, 0, 0.26),
+    0 0 0 1px rgba(255, 255, 255, 0.075),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --salt-shadow-selected:
+    0 3px 12px rgba(0, 0, 0, 0.32),
+    0 0 0 1px rgba(10, 132, 255, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --salt-shadow-pop:
+    0 16px 42px rgba(0, 0, 0, 0.52),
+    0 4px 12px rgba(0, 0, 0, 0.3),
+    0 0 0 1px var(--salt-popup-border);
+  --salt-shadow-thumb:
+    0 2px 5px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }

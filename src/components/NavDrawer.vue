@@ -11,6 +11,7 @@ import {
   open,
   openCompose,
   openGuide,
+  openSettings,
   prefs,
   s,
 } from "../stores/app";
@@ -30,11 +31,6 @@ const activeThemeIdx = computed(() =>
     themes.findIndex(([m]) => m === s.cfg.theme),
   ),
 );
-
-function openSettings() {
-  s.drawer = false;
-  s.settings = true;
-}
 </script>
 <template>
   <div class="scrim" @click.self="s.drawer = false">
@@ -122,7 +118,7 @@ function openSettings() {
             v-else
             type="button"
             class="drawer-list-btn"
-            @click="openSettings"
+            @click="openSettings('connections')"
           >
             <span class="row">
               <Icon name="plus" :size="15" />
@@ -212,7 +208,7 @@ function openSettings() {
             v-else
             type="button"
             class="drawer-list-btn"
-            @click="openSettings"
+            @click="openSettings('connections')"
           >
             <span class="row">
               <Icon name="plus" :size="15" />
@@ -261,7 +257,7 @@ function openSettings() {
           <button
             type="button"
             class="drawer-list-btn"
-            @click="openSettings"
+            @click="openSettings('about')"
           >
             <span class="row">
               <Icon name="settings" :size="15" />

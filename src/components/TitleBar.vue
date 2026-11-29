@@ -2,7 +2,13 @@
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { action, s, toggleDnd, toggleQuickTheme } from "../stores/app";
+import {
+  action,
+  openSettings,
+  s,
+  toggleDnd,
+  toggleQuickTheme,
+} from "../stores/app";
 import AppLogo from "./AppLogo.vue";
 import Icon from "./Icon.vue";
 
@@ -54,7 +60,9 @@ const statusTooltip = computed(() => {
   if (s.cfg.cloudMail) {
     parts.push(
       s.syncStatus.cloudDetail ||
-        (s.syncStatus.cloudMode === "ws" ? "主力 WSS 实时推送" : "主力邮局已连接"),
+        (s.syncStatus.cloudMode === "ws"
+          ? "主力 WSS 实时推送"
+          : "主力邮局已连接"),
     );
   }
   if (s.cfg.tempMail) {
@@ -65,15 +73,15 @@ const statusTooltip = computed(() => {
     );
   }
   if (s.cfg.dnd) parts.push("勿扰模式已开启");
-  return parts.length ? `${parts.join(" · ")}（点击打开设置）` : "连接与设置";
+  return parts.length ? `${parts.join(" · ")}（点击管理连接）` : "连接与设置";
 });
 </script>
 <template>
   <header class="titlebar" data-tauri-drag-region>
     <button
       class="titlebar-menu"
-      title="导航菜单"
-      aria-label="导航菜单"
+      title="导航与账号抽屉"
+      aria-label="导航与账号抽屉"
       @click="s.drawer = !s.drawer"
     >
       <Icon name="menu" :size="15" />
@@ -85,7 +93,7 @@ const statusTooltip = computed(() => {
     <button
       class="titlebar-status"
       :title="statusTooltip"
-      @click="s.settings = true"
+      @click="openSettings('connections')"
     >
       <i
         class="status-dot"
@@ -97,24 +105,38 @@ const statusTooltip = computed(() => {
       <span>{{ status }}</span>
     </button>
     <div class="titlebar-drag" data-tauri-drag-region />
-    <button
-      v-if="!s.onboarding"
-      class="titlebar-tool"
-      :class="{ active: s.cfg.dnd }"
-      :title="s.cfg.dnd ? '勿扰模式已开启（点击恢复通知）' : '开启勿扰模式'"
-      :aria-label="s.cfg.dnd ? '关闭勿扰模式' : '开启勿扰模式'"
-      @click="action(() => toggleDnd(!s.cfg.dnd))"
-    >
-      <Icon :name="s.cfg.dnd ? 'bell-off' : 'bell'" :size="14" />
-    </button>
-    <button
-      class="titlebar-tool"
-      :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
-      :aria-label="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
-      @click="toggleQuickTheme"
-    >
-      <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="14" />
-    </button>
+    <div class="titlebar-tools">
+      <button
+        v-if="!s.onboarding"
+        class="titlebar-tool"
+        :class="{ active: s.cfg.dnd }"
+        :title="s.cfg.dnd ? '勿扰模式已开启（点击恢复通知）' : '开启勿扰模式'"
+        :aria-label="s.cfg.dnd ? '关闭勿扰模式' : '开启勿扰模式'"
+        @click="action(() => toggleDnd(!s.cfg.dnd))"
+      >
+        <Icon :name="s.cfg.dnd ? 'bell-off' : 'bell'" :size="14" />
+      </button>
+      <button
+        class="titlebar-tool"
+        :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+        :aria-label="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+        @click="toggleQuickTheme"
+      >
+        <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="14" />
+      </button>
+      <button
+        class="titlebar-tool"
+        :title="
+          s.updateInfo?.hasUpdate ? '设置（发现新版本可更新）' : '打开设置'
+        "
+        aria-label="打开设置"
+        @click="openSettings(s.updateInfo?.hasUpdate ? 'about' : undefined)"
+      >
+        <Icon name="settings" :size="14" />
+        <i v-if="s.updateInfo?.hasUpdate" class="tool-badge-dot" />
+      </button>
+    </div>
+    <span class="titlebar-sep" aria-hidden="true" />
     <div class="win-controls">
       <button
         class="win-btn"

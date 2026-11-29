@@ -151,34 +151,46 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
 <template>
   <section class="list-pane" :style="{ width: width + 'px' }">
     <div class="list-controls">
-      <div class="search-well">
-        <Icon name="search" :size="15" class="search-icon" />
-        <input
-          ref="searchBox"
-          v-model="s.search"
-          aria-label="搜索邮件"
-          placeholder="搜索邮件、地址、验证码"
-          @keydown.enter="searchHistory"
-        />
+      <div class="search-row">
+        <div class="search-well">
+          <Icon name="search" :size="15" class="search-icon" />
+          <input
+            ref="searchBox"
+            v-model="s.search"
+            aria-label="搜索邮件"
+            placeholder="搜索邮件、地址、验证码"
+            @keydown.enter="searchHistory"
+          />
+          <button
+            v-if="s.search"
+            type="button"
+            class="icon-btn"
+            style="width: 22px; height: 22px"
+            aria-label="清空搜索"
+            @click="s.search = ''"
+          >
+            <Icon name="close" :size="13" />
+          </button>
+          <button
+            type="button"
+            class="unread-filter-btn"
+            :class="{ active: s.unreadOnly }"
+            :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
+            :aria-pressed="s.unreadOnly"
+            @click="s.unreadOnly = !s.unreadOnly"
+          >
+            未读
+          </button>
+        </div>
         <button
-          v-if="s.search"
           type="button"
-          class="icon-btn"
-          style="width: 22px; height: 22px"
-          aria-label="清空搜索"
-          @click="s.search = ''"
+          class="top-refresh-btn"
+          title="同步刷新邮件 (Ctrl+R)"
+          aria-label="同步刷新邮件"
+          :disabled="s.loading"
+          @click="refresh()"
         >
-          <Icon name="close" :size="13" />
-        </button>
-        <button
-          type="button"
-          class="unread-filter-btn"
-          :class="{ active: s.unreadOnly }"
-          :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
-          :aria-pressed="s.unreadOnly"
-          @click="s.unreadOnly = !s.unreadOnly"
-        >
-          未读
+          <Icon name="refresh" :size="15" :class="{ spin: s.loading }" />
         </button>
       </div>
 
@@ -206,61 +218,74 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
         </button>
       </div>
 
-      <Transition name="slide-down" mode="out-in">
-        <div v-if="s.filter === 'cloud'" key="cloud-sub" class="sub-filters">
+      <div
+        class="accordion allow-overflow"
+        :class="{ open: s.filter !== 'all' }"
+      >
+        <div class="accordion-inner">
           <div
-            class="mini-pills sliding"
-            :style="{ '--seg-count': 2, '--seg-idx': s.kind }"
+            v-if="s.filter === 'cloud'"
+            key="cloud-sub"
+            class="sub-filters tab-pane-enter"
           >
-            <span class="seg-slider" aria-hidden="true" />
-            <button
-              type="button"
-              class="mini-pill"
-              :class="{ active: s.kind === 0 }"
-              @click="setKind(0)"
+            <div
+              class="mini-pills sliding"
+              :style="{ '--seg-count': 2, '--seg-idx': s.kind }"
             >
-              收件箱
-            </button>
+              <span class="seg-slider" aria-hidden="true" />
+              <button
+                type="button"
+                class="mini-pill"
+                :class="{ active: s.kind === 0 }"
+                @click="setKind(0)"
+              >
+                收件箱
+              </button>
+              <button
+                type="button"
+                class="mini-pill"
+                :class="{ active: s.kind === 1 }"
+                @click="setKind(1)"
+              >
+                已发
+              </button>
+            </div>
+            <SaltSelect
+              v-model="accountValue"
+              :options="accountOptions"
+              aria-label="主力地址"
+            />
+          </div>
+
+          <div
+            v-else-if="s.filter === 'temp'"
+            key="temp-sub"
+            class="sub-filters tab-pane-enter"
+          >
+            <SaltSelect
+              v-model="s.address"
+              :options="tempBoxOptions"
+              aria-label="临时邮箱筛选"
+            />
             <button
+              v-if="s.address"
               type="button"
-              class="mini-pill"
-              :class="{ active: s.kind === 1 }"
-              @click="setKind(1)"
+              class="icon-btn"
+              style="
+                width: 32px;
+                height: 32px;
+                background: var(--salt-subtle-btn);
+                box-shadow: var(--salt-shadow-btn);
+              "
+              title="复制当前临时地址"
+              aria-label="复制当前临时地址"
+              @click="copy(s.address)"
             >
-              已发
+              <Icon name="copy" :size="14" />
             </button>
           </div>
-          <SaltSelect
-            v-model="accountValue"
-            :options="accountOptions"
-            aria-label="主力地址"
-          />
         </div>
-
-        <div v-else-if="s.filter === 'temp'" key="temp-sub" class="sub-filters">
-          <SaltSelect
-            v-model="s.address"
-            :options="tempBoxOptions"
-            aria-label="临时邮箱筛选"
-          />
-          <button
-            v-if="s.address"
-            type="button"
-            class="icon-btn"
-            style="
-              width: 32px;
-              height: 32px;
-              background: var(--salt-input);
-              box-shadow: inset 0 0 0 1px var(--salt-stroke);
-            "
-            title="复制当前临时地址"
-            aria-label="复制当前临时地址"
-            @click="copy(s.address)"
-          >
-            <Icon name="copy" :size="14" />
-          </button>
-        </div>
-      </Transition>
+      </div>
     </div>
 
     <div
@@ -303,81 +328,91 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       </template>
 
       <div
-        v-for="m in visible"
-        :key="keyOf(m)"
-        role="button"
-        tabindex="0"
-        class="mail-row"
-        :class="{ selected: s.selected === keyOf(m), unread: m.unread }"
-        @click="s.selected = keyOf(m)"
-        @keydown.enter.prevent="s.selected = keyOf(m)"
-        @keydown.space.prevent="s.selected = keyOf(m)"
+        v-if="visible.length"
+        :key="`${s.filter}-${s.kind}`"
+        class="messages-stack tab-pane-enter"
       >
-        <span
-          class="avatar"
-          :style="avatarStyle(sender(m), m.source === 'temp')"
+        <div
+          v-for="m in visible"
+          :key="keyOf(m)"
+          role="button"
+          tabindex="0"
+          class="mail-row"
+          :class="{ selected: s.selected === keyOf(m), unread: m.unread }"
+          @click="s.selected = keyOf(m)"
+          @keydown.enter.prevent="s.selected = keyOf(m)"
+          @keydown.space.prevent="s.selected = keyOf(m)"
         >
-          {{ senderInitial(m) }}
-          <span v-if="m.source === 'temp'" class="avatar-badge">
-            <Icon name="bolt" :size="10" />
+          <span
+            class="avatar"
+            :style="avatarStyle(sender(m), m.source === 'temp')"
+          >
+            {{ senderInitial(m) }}
+            <span v-if="m.source === 'temp'" class="avatar-badge">
+              <Icon name="bolt" :size="10" />
+            </span>
           </span>
-        </span>
-        <span class="mail-lines">
-          <span class="mail-top">
-            <span class="mail-sender">{{ sender(m) }}</span>
-            <time class="mail-time tabular">{{ timeOf(m) }}</time>
-          </span>
-          <span class="mail-mid">
-            <span class="mail-subject">{{ m.subject || "无主题" }}</span>
-            <span class="mail-indicators">
-              <button
-                v-if="codeOf(m)"
-                type="button"
-                class="otp-chip-inline mono"
-                :class="{ copied: copiedCodeKey === keyOf(m) }"
-                title="点击一键复制验证码"
-                @click.stop="copyRowCode(m)"
+          <span class="mail-lines">
+            <span class="mail-top">
+              <span class="mail-sender">{{ sender(m) }}</span>
+              <time class="mail-time tabular">{{ timeOf(m) }}</time>
+            </span>
+            <span class="mail-mid">
+              <span class="mail-subject">{{ m.subject || "无主题" }}</span>
+              <span class="mail-indicators">
+                <button
+                  v-if="codeOf(m)"
+                  type="button"
+                  class="otp-chip-inline mono"
+                  :class="{ copied: copiedCodeKey === keyOf(m) }"
+                  title="点击一键复制验证码"
+                  @click.stop="copyRowCode(m)"
+                >
+                  <Icon
+                    :name="copiedCodeKey === keyOf(m) ? 'check' : 'key'"
+                    :size="10"
+                  />
+                  <span>{{
+                    copiedCodeKey === keyOf(m) ? "已复制" : codeOf(m)
+                  }}</span>
+                </button>
+                <i v-if="m.unread" class="unread-dot" />
+              </span>
+            </span>
+            <span class="mail-bot">
+              <span
+                class="source-chip"
+                :class="{ temp: m.source === 'temp' }"
               >
-                <Icon
-                  :name="copiedCodeKey === keyOf(m) ? 'check' : 'key'"
-                  :size="10"
-                />
-                <span>{{ copiedCodeKey === keyOf(m) ? "已复制" : codeOf(m) }}</span>
-              </button>
-              <i v-if="m.unread" class="unread-dot" />
+                {{ sourceLabel(m, s.kind === 1) }}
+              </span>
+              <span class="mail-preview">{{
+                preview(m) || "（无正文预览）"
+              }}</span>
             </span>
           </span>
-          <span class="mail-bot">
-            <span
-              class="source-chip"
-              :class="{ temp: m.source === 'temp' }"
+          <span class="row-quick-actions" @click.stop>
+            <button
+              v-if="m.unread"
+              type="button"
+              class="quick-icon-btn"
+              title="标记已读"
+              aria-label="标记已读"
+              @click="mark(m)"
             >
-              {{ sourceLabel(m, s.kind === 1) }}
-            </span>
-            <span class="mail-preview">{{ preview(m) || "（无正文预览）" }}</span>
+              <Icon name="check" :size="13" />
+            </button>
+            <button
+              type="button"
+              class="quick-icon-btn danger"
+              title="删除邮件"
+              aria-label="删除邮件"
+              @click="remove(m)"
+            >
+              <Icon name="trash" :size="13" />
+            </button>
           </span>
-        </span>
-        <span class="row-quick-actions" @click.stop>
-          <button
-            v-if="m.unread"
-            type="button"
-            class="quick-icon-btn"
-            title="标记已读"
-            aria-label="标记已读"
-            @click="mark(m)"
-          >
-            <Icon name="check" :size="13" />
-          </button>
-          <button
-            type="button"
-            class="quick-icon-btn danger"
-            title="删除邮件"
-            aria-label="删除邮件"
-            @click="remove(m)"
-          >
-            <Icon name="trash" :size="13" />
-          </button>
-        </span>
+        </div>
       </div>
 
       <div v-if="!visible.length && !s.loading" class="list-empty">
@@ -416,7 +451,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
       </button>
     </div>
 
-    <footer ref="footerRef" class="glass-bar list-footer">
+    <footer ref="footerRef" class="list-footer">
       <div v-if="s.cfg.tempMail" class="split-btn">
         <button
           type="button"
@@ -424,7 +459,11 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
           :disabled="s.busy || s.cfg.tempMail?.enableUserCreateEmail === false"
           @click="makeBox()"
         >
-          <Icon :name="s.busy ? 'refresh' : 'bolt'" :size="14" :class="{ spin: s.busy }" />
+          <Icon
+            :name="s.busy ? 'refresh' : 'bolt'"
+            :size="14"
+            :class="{ spin: s.busy }"
+          />
           <span>{{ s.busy ? "创建中…" : "一键临时邮箱" }}</span>
         </button>
         <button
@@ -439,44 +478,32 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
             :size="14"
             :style="{
               transform: s.menu ? 'rotate(180deg)' : undefined,
-              transition: 'transform 0.16s ease',
+              transition: 'transform 0.24s var(--ease-spring)',
             }"
           />
         </button>
       </div>
+
+      <button
+        v-if="s.cfg.cloudMail && s.cfg.tempMail"
+        type="button"
+        class="compose-dock-btn"
+        title="撰写新邮件 (Ctrl+N)"
+        @click="openCompose()"
+      >
+        <Icon name="edit" :size="14" />
+        <span>写邮件</span>
+      </button>
+
       <button
         v-else-if="s.cfg.cloudMail"
         type="button"
-        class="primary"
-        style="height: 34px; padding: 0 15px"
+        class="primary dock-full-btn"
         @click="openCompose()"
       >
         <Icon name="edit" :size="14" />
         <span>撰写新邮件</span>
       </button>
-
-      <div class="list-footer-tools">
-        <button
-          v-if="s.cfg.cloudMail && s.cfg.tempMail"
-          type="button"
-          class="refresh-btn"
-          title="撰写新邮件 (Ctrl+N)"
-          aria-label="撰写新邮件"
-          @click="openCompose()"
-        >
-          <Icon name="edit" :size="15" />
-        </button>
-        <button
-          type="button"
-          class="refresh-btn"
-          title="刷新 (Ctrl+R)"
-          aria-label="刷新邮件"
-          :disabled="s.loading"
-          @click="refresh()"
-        >
-          <Icon name="refresh" :size="15" :class="{ spin: s.loading }" />
-        </button>
-      </div>
 
       <Transition name="pop">
         <div v-if="s.menu" class="pop-menu">

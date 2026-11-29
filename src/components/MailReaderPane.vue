@@ -200,22 +200,18 @@ function onQuickKeydown(e: KeyboardEvent) {
   <section class="reader">
     <div v-if="!m" key="empty" class="empty-state mail-enter">
       <div class="empty-emblem">
-        <Icon name="mail" :size="26" />
+        <Icon name="mail" :size="28" />
       </div>
       <h2>选择一封邮件开始阅读</h2>
-      <div class="shortcut-row">
-        <span><kbd>↑ / ↓</kbd> 切换</span>
-        <span><kbd>Ctrl K</kbd> 搜索</span>
-        <span v-if="s.cfg.cloudMail"><kbd>Ctrl N</kbd> 写信</span>
-        <span><kbd>Ctrl R</kbd> 刷新</span>
-        <span><kbd>Alt M</kbd> 唤起</span>
-      </div>
-      <div class="row" style="margin-top: 8px">
+      <p class="empty-subtitle">
+        点击左侧任意邮件查看正文与验证码，或直接发起常用操作
+      </p>
+      <div class="row" style="margin-top: 6px; gap: 10px">
         <button
           v-if="s.cfg.cloudMail"
           type="button"
-          class="tonal"
-          style="height: 34px"
+          class="primary"
+          style="height: 36px; padding: 0 16px"
           @click="openCompose()"
         >
           <Icon name="edit" :size="14" />
@@ -224,14 +220,21 @@ function onQuickKeydown(e: KeyboardEvent) {
         <button
           v-if="s.cfg.tempMail?.enableUserCreateEmail"
           type="button"
-          class="tonal"
-          style="height: 34px"
+          style="height: 36px; padding: 0 16px"
           :disabled="s.busy"
           @click="makeBox()"
         >
-          <Icon name="bolt" :size="14" />
+          <Icon name="bolt" :size="14" style="color: var(--salt-highlight-text)" />
           <span>快速生成临时邮箱</span>
         </button>
+      </div>
+      <div class="shortcut-row" style="margin-top: 10px">
+        <span><kbd>↑ / ↓</kbd> 切换</span>
+        <span><kbd>Ctrl K</kbd> 搜索</span>
+        <span><kbd>U</kbd> 未读</span>
+        <span v-if="s.cfg.cloudMail"><kbd>R</kbd> 快捷回复</span>
+        <span v-if="s.cfg.cloudMail"><kbd>Ctrl N</kbd> 写信</span>
+        <span><kbd>Alt M</kbd> 全局唤起</span>
       </div>
     </div>
 

@@ -18,7 +18,9 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.1.1";
+export const APP_VERSION = "1.2.0";
+
+export type SettingsTab = "connections" | "sync" | "appearance" | "about";
 
 const defaults: PublicConfig = {
   theme: "system",
@@ -74,6 +76,7 @@ export const s = reactive({
   sending: false,
   drawer: false,
   settings: false,
+  settingsTab: "connections" as SettingsTab,
   settingsEditTarget: "" as Source | "",
   guide: false,
   guideTab: "start" as GuideTab,
@@ -95,6 +98,12 @@ const localRead = new Set<string>();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
   timer: ReturnType<typeof setTimeout>;
+
+export function openSettings(tab?: SettingsTab) {
+  if (tab) s.settingsTab = tab;
+  s.drawer = false;
+  s.settings = true;
+}
 
 export function notify(message: string, kind: "info" | "error" = "info") {
   s.notice = message;

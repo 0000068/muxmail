@@ -24,11 +24,13 @@ pub fn get_config_state(store: State<'_, Store>) -> PublicConfig {
     store.public()
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn save_preferences(
     app: AppHandle,
     store: State<'_, Store>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
     theme: Theme,
     close_to_tray: bool,
     block_remote_images: bool,
@@ -37,6 +39,8 @@ pub fn save_preferences(
     global_shortcut_enabled: bool,
     autostart: bool,
     temp_poll_seconds: u32,
+    show_notification_details: bool,
+    temp_session_only_cache: bool,
 ) -> Reply<()> {
     let prev = store.read().prefs;
     let poll = normalize_poll_seconds(temp_poll_seconds);
@@ -61,9 +65,15 @@ pub fn save_preferences(
             global_shortcut_enabled,
             autostart,
             temp_poll_seconds: poll,
+            show_notification_details,
+            temp_session_only_cache,
         };
         Ok(())
     })?;
+
+    if temp_session_only_cache && !prev.temp_session_only_cache {
+        cache.prune_source(Source::Temp);
+    }
 
     if global_shortcut_enabled != prev.global_shortcut_enabled {
         crate::apply_global_shortcut(&app, global_shortcut_enabled, &sync, dnd);
@@ -77,17 +87,21 @@ pub fn save_preferences(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn test_and_connect_cloud_mail(
     store: State<'_, Store>,
     http: State<'_, Http>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
     url: String,
     label: String,
     email: String,
     password: String,
 ) -> Reply<Vec<cloud_mail::Account>> {
-    let epoch = store.read().cloud_epoch;
+    let prev_cfg = store.read();
+    let epoch = prev_cfg.cloud_epoch;
+    let prev_owner = prev_cfg.cloud_owner();
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
     let token = cloud_mail::login(&http, &url, email.trim(), &password).await?;
     let cloud = Cloud {
@@ -99,14 +113,17 @@ pub async fn test_and_connect_cloud_mail(
         token,
     };
     let accounts = cloud_mail::accounts(&http, &cloud).await?;
-    store.update(|s| {
+    let next_owner = store.update(|s| {
         if s.cloud_epoch != epoch {
             return Err(CHANGED.into());
         }
         s.cloud_mail = Some(cloud);
         s.cloud_epoch += 1;
-        Ok(())
+        Ok(s.cloud_owner())
     })?;
+    if prev_owner != next_owner {
+        cache.prune_source(Source::Cloud);
+    }
     sync.wake();
     Ok(accounts)
 }
@@ -130,19 +147,23 @@ pub fn disconnect_cloud_mail(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn test_and_connect_temp_mail(
     store: State<'_, Store>,
     http: State<'_, Http>,
     sync: State<'_, SyncHandle>,
+    cache: State<'_, MailCache>,
     url: String,
     label: String,
     site_password: String,
 ) -> Reply<Capabilities> {
-    let epoch = store.read().temp_epoch;
+    let prev_cfg = store.read();
+    let epoch = prev_cfg.temp_epoch;
+    let prev_owner = prev_cfg.temp_owner();
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
     let caps = temp_mail::probe(&http, &url, &site_password).await?;
-    store.update(|s| {
+    let next_owner = store.update(|s| {
         if s.temp_epoch != epoch {
             return Err(CHANGED.into());
         }
@@ -160,8 +181,11 @@ pub async fn test_and_connect_temp_mail(
             mailboxes,
         });
         s.temp_epoch += 1;
-        Ok(())
+        Ok(s.temp_owner())
     })?;
+    if prev_owner != next_owner {
+        cache.prune_source(Source::Temp);
+    }
     sync.wake();
     Ok(caps)
 }
@@ -193,6 +217,8 @@ pub fn clear_all_local_data(
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
+    // Clear offline cache first and propagate failure instead of silently ignoring it.
+    cache.clear()?;
     let _ = app.autolaunch().disable();
     store.update(|s| {
         *s = AppConfig {
@@ -202,7 +228,6 @@ pub fn clear_all_local_data(
         };
         Ok(())
     })?;
-    let _ = cache.clear();
     tray::set_dnd_checked(&app, false);
     crate::apply_global_shortcut(&app, true, &sync, false);
     let _ = app.emit("app:dnd", false);
@@ -211,51 +236,99 @@ pub fn clear_all_local_data(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn fetch_unified_inbox(
     app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
     notifier: State<'_, Notifier>,
+    sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
     cloud_account_id: Option<i64>,
     cloud_type: Option<u8>,
     cloud_cursor_id: Option<i64>,
     search_text: Option<String>,
+    scope: Option<String>,
+    temp_address: Option<String>,
 ) -> Reply<Inbox> {
     let search = search_text.unwrap_or_default();
+    let scope_ref = scope.as_deref();
     let is_primary_inbox = cloud_cursor_id.unwrap_or(0) == 0
         && cloud_type.unwrap_or(0) == 0
-        && search.trim().is_empty();
-    let out = inbox::fetch(
+        && search.trim().is_empty()
+        && matches!(scope_ref, None | Some("all"))
+        && temp_address.is_none();
+
+    let fetched = inbox::fetch(
         &store,
         &http,
         cloud_account_id,
         cloud_type.unwrap_or(0),
         cloud_cursor_id.unwrap_or(0),
         search,
+        scope_ref,
+        temp_address.as_deref(),
     )
     .await?;
+
+    let out = fetched.inbox;
+    let cfg = store.read();
+    let cloud_err = out
+        .errors
+        .iter()
+        .find(|e| e.source == Source::Cloud)
+        .map(|e| e.message.clone());
+    let temp_err = out
+        .errors
+        .iter()
+        .find(|e| e.source == Source::Temp)
+        .map(|e| e.message.clone());
+
+    sync.record_foreground_result(
+        &app,
+        cfg.prefs.dnd,
+        if fetched.cloud_fetched {
+            Some(match cloud_err.clone() {
+                Some(e) => Err(e),
+                None => Ok(()),
+            })
+        } else {
+            None
+        },
+        if fetched.temp_fetched {
+            Some(match temp_err.clone() {
+                Some(e) => Err(e),
+                None => Ok(()),
+            })
+        } else {
+            None
+        },
+    );
+
     notifier.seed(&app, &out.mails, is_primary_inbox);
     if is_primary_inbox && cloud_account_id.is_none() {
-        let cfg = store.read();
-        let cloud_failed = out.errors.iter().any(|e| e.source == Source::Cloud);
-        let temp_failed = out.errors.iter().any(|e| e.source == Source::Temp);
         cache.replace_primary(
             &out.mails,
             &out.cloud_accounts,
-            cloud_failed,
-            temp_failed,
-            cfg.cloud_mail.is_some(),
-            cfg.temp_mail.is_some(),
+            cloud_err.is_some(),
+            temp_err.is_some(),
+            cfg.cloud_owner().as_deref(),
+            cfg.temp_owner().as_deref(),
+            !cfg.prefs.temp_session_only_cache,
         );
     }
     Ok(out)
 }
 
 #[tauri::command]
-pub fn get_cached_inbox(cache: State<'_, MailCache>) -> CachedInbox {
-    cache.snapshot()
+pub fn get_cached_inbox(store: State<'_, Store>, cache: State<'_, MailCache>) -> CachedInbox {
+    let cfg = store.read();
+    cache.snapshot_for(
+        cfg.cloud_owner().as_deref(),
+        cfg.temp_owner().as_deref(),
+        !cfg.prefs.temp_session_only_cache,
+    )
 }
 
 #[tauri::command]
@@ -319,7 +392,7 @@ pub async fn create_temp_mailbox(
     sync.wake();
     app.clipboard()
         .write_text(info.address.clone())
-        .map_err(|_| "邮箱已创建并保存，但复制失败，请在抽屉复制地址")?;
+        .map_err(|_| "邮箱已创建并保存，但复制失败，请在左侧导航复制地址")?;
     Ok(info)
 }
 
@@ -344,11 +417,14 @@ pub async fn delete_temp_mailbox(
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
     address: String,
+    local_only: bool,
 ) -> Reply<()> {
     let c = store.read();
     let t = temp(&c)?;
-    let jwt = &t.mailbox(&address)?.jwt;
-    temp_mail::destroy(&http, t, &address).await?;
+    let jwt = t.mailbox(&address)?.jwt.clone();
+    if !local_only {
+        temp_mail::destroy(&http, t, &address).await?;
+    }
     store.update(|s| {
         if s.temp_epoch != c.temp_epoch {
             return Err(CHANGED.into());
@@ -357,7 +433,7 @@ pub async fn delete_temp_mailbox(
             .as_mut()
             .ok_or(CHANGED)?
             .mailboxes
-            .retain(|b| b.info.address != address || &b.jwt != jwt);
+            .retain(|b| b.info.address != address || b.jwt != jwt);
         Ok(())
     })?;
     cache.prune_temp_address(&address);
@@ -373,8 +449,8 @@ pub fn copy_temp_mailbox_jwt(
 ) -> Reply<()> {
     let c = store.read();
     app.clipboard()
-        .write_text(temp(&c)?.mailbox(&address)?.jwt.clone())
-        .map_err(|_| "写入剪贴板失败".into())
+        .write_secret(temp(&c)?.mailbox(&address)?.jwt.clone())
+        .map_err(|_| "写入安全剪贴板失败".into())
 }
 
 async fn change(
@@ -432,6 +508,7 @@ pub async fn delete_mail(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn send_cloud_email(
     app: AppHandle,
@@ -532,10 +609,13 @@ pub fn open_external_url(app: AppHandle, url: String) -> Reply<()> {
 }
 
 #[tauri::command]
-pub fn copy_text(app: AppHandle, text: String) -> Reply<()> {
-    app.clipboard()
-        .write_text(text)
-        .map_err(|_| "写入剪贴板失败".into())
+pub fn copy_text(app: AppHandle, text: String, secret: bool) -> Reply<()> {
+    let res = if secret {
+        app.clipboard().write_secret(text)
+    } else {
+        app.clipboard().write_text(text)
+    };
+    res.map_err(|_| "写入剪贴板失败".into())
 }
 
 #[tauri::command]

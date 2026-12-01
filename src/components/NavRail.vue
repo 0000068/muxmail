@@ -34,7 +34,8 @@ function shortDomain(email: string): string {
 
 async function copyBoxAddr(addr: string) {
   ctxBox.value = null;
-  await copy(addr);
+  const ok = await copy(addr);
+  if (!ok) return;
   copiedBox.value = addr;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
@@ -78,9 +79,17 @@ function openTempDialog(mode: "create" | "import") {
 
 function openBoxContext(e: MouseEvent, addr: string) {
   s.menu = false;
-  const x = Math.min(e.clientX, window.innerWidth - 196);
-  const y = Math.min(e.clientY, window.innerHeight - 140);
+  const x = Math.min(e.clientX, window.innerWidth - 208);
+  const y = Math.min(e.clientY, window.innerHeight - 178);
   ctxBox.value = { addr, x, y };
+}
+
+function openBoxMore(e: MouseEvent, addr: string) {
+  s.menu = false;
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const x = Math.min(rect.right - 180, window.innerWidth - 208);
+  const y = Math.min(rect.bottom + 4, window.innerHeight - 178);
+  ctxBox.value = { addr, x: Math.max(8, x), y };
 }
 
 function onDocDown(e: MouseEvent) {
@@ -367,20 +376,11 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
                 <button
                   type="button"
                   class="rail-act-btn"
-                  title="复制凭证 (JWT)"
-                  aria-label="复制凭证"
-                  @click.stop="copyJwt(b.address)"
+                  title="更多操作（凭证 / 移除 / 销毁）"
+                  aria-label="更多操作"
+                  @click.stop="openBoxMore($event, b.address)"
                 >
-                  <Icon name="key" :size="12" />
-                </button>
-                <button
-                  type="button"
-                  class="rail-act-btn danger"
-                  title="销毁此临时邮箱"
-                  aria-label="销毁临时邮箱"
-                  @click.stop="destroy(b.address)"
-                >
-                  <Icon name="trash" :size="12" />
+                  <Icon name="more" :size="12" />
                 </button>
               </span>
             </div>
@@ -511,14 +511,25 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
             "
           >
             <Icon name="key" :size="14" />
-            <span>复制凭证 (JWT)</span>
+            <span>安全复制凭证 (JWT)</span>
           </button>
           <span class="menu-sep" />
           <button
             type="button"
+            class="pop-menu-item"
+            @click="
+              destroy(ctxBox.addr, true);
+              ctxBox = null;
+            "
+          >
+            <Icon name="close" :size="14" />
+            <span>仅从本机移除</span>
+          </button>
+          <button
+            type="button"
             class="pop-menu-item danger"
             @click="
-              destroy(ctxBox.addr);
+              destroy(ctxBox.addr, false);
               ctxBox = null;
             "
           >

@@ -3,6 +3,7 @@ mod cache;
 mod commands;
 mod config;
 mod download;
+mod dpapi;
 mod http;
 mod inbox;
 mod notification;

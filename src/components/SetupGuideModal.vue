@@ -22,7 +22,8 @@ const copiedKey = ref("");
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function copySnippet(key: string, value: string) {
-  await copy(value);
+  const ok = await copy(value);
+  if (!ok) return;
   copiedKey.value = key;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
@@ -117,9 +118,33 @@ async function copySnippet(key: string, value: string) {
                 <div class="guide-step">
                   <span class="step-num tabular">03</span>
                   <div class="guide-step-copy">
-                    <strong>在 MuxMail 填入你自己的 HTTPS 实例地址</strong>
+                    <strong>连接自建实例并发送第一封测试信</strong>
                     <small>
-                      账号令牌与配置只保存在本机，客户端仅直连你填写的自建域名，绝不经过任何第三方中转服务器。
+                      在 MuxMail 填入你自己的 HTTPS 实例地址，敏感凭证通过 Windows DPAPI 加密保护在本地。连好后用外部邮箱发一封测试信，10 秒内出现在收件箱即表示路由与凭证均正常。
+                    </small>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="drawer-section">
+              <span class="drawer-section-title">同域名双邮局共存路由示例</span>
+              <div class="salt-group">
+                <div class="guide-step">
+                  <span class="step-num tabular">A</span>
+                  <div class="guide-step-copy">
+                    <strong>Cloudflare Email Routing 精确规则 → 主力邮局</strong>
+                    <small>
+                      为常用固定地址（如 <code>me@yourdomain.com</code>、<code>work@yourdomain.com</code>）新建自定义路由规则，动作选「发送到 Worker → cloud-mail」。
+                    </small>
+                  </div>
+                </div>
+                <div class="guide-step">
+                  <span class="step-num tabular">B</span>
+                  <div class="guide-step-copy">
+                    <strong>Cloudflare Email Routing Catch-All → 临时邮箱</strong>
+                    <small>
+                      将 Catch-All 兜底规则指向 <code>cloudflare_temp_email</code> Worker（或给临时邮箱单独使用子域/独立域名）。这样固定地址永不串信，随机前缀全部自动进入临时邮箱接码。
                     </small>
                   </div>
                 </div>
@@ -234,7 +259,7 @@ async function copySnippet(key: string, value: string) {
                   <div class="guide-step-copy">
                     <strong>Fork 仓库并创建 Cloudflare 基础资源</strong>
                     <small>
-                      在 Cloudflare 控制台新建 D1 数据库与 KV 命名空间，并进入域名的「电子邮件 → Email Routing」开启 Catch-All 规则指向 Worker。
+                      在 Cloudflare 控制台新建 D1 数据库与 KV 命名空间，进入域名的「电子邮件 → Email Routing」：仅装主力邮局可直接开启 Catch-All 指向 Worker；若同域名共存临时邮箱，请改用精确地址规则（如 <code>me@</code>）指向主力 Worker。
                     </small>
                   </div>
                 </div>
@@ -372,7 +397,7 @@ async function copySnippet(key: string, value: string) {
                     <div class="guide-kv-list">
                       <span><b>实例地址</b>：<code>https://temp.你的域名</code></span>
                       <span><b>访问密码</b>：若设置了 <code>PASSWORDS</code> 填其中之一，未设置可留空</span>
-                      <span><b>已有邮箱</b>：网页端之前建过的临时邮箱，可直接复制 JWT 在软件内导入</span>
+                      <span><b>开启了 Turnstile 人机验证？</b>：桌面端无法直接过网页人机验证，请先在自建网页端创建邮箱并复制 JWT，再通过「粘贴凭证 (JWT) 导入」无缝同步收码</span>
                     </div>
                   </div>
                 </div>

@@ -36,42 +36,86 @@ onBeforeUnmount(() => {
   stop?.();
 });
 
+function clockHm(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const hasError = computed(
-  () => s.errors.length > 0 || s.syncStatus.cloudMode === "auth_expired",
+  () =>
+    s.errors.length > 0 ||
+    s.syncStatus.cloudMode === "auth_expired" ||
+    Boolean(s.syncStatus.cloudLastError) ||
+    Boolean(s.syncStatus.tempLastError),
+);
+
+const isConnecting = computed(
+  () => !s.cfg.needsOnboarding && !s.initialSyncDone && !hasError.value,
+);
+
+const isOnline = computed(
+  () =>
+    !hasError.value &&
+    !s.cfg.needsOnboarding &&
+    s.initialSyncDone &&
+    !s.usingCache,
 );
 
 const status = computed(() =>
   s.syncStatus.cloudMode === "auth_expired"
     ? "凭证过期"
-    : s.usingCache
-      ? "离线缓存"
-      : s.errors.length
-        ? "连接异常"
-        : s.cfg.cloudMail && s.cfg.tempMail
-          ? "双邮局"
-          : s.cfg.cloudMail
-            ? s.cfg.cloudMail.label || "主力邮局"
-            : s.cfg.tempMail
-              ? s.cfg.tempMail.label || "临时邮箱"
-              : "未连接",
+    : hasError.value
+      ? "连接异常"
+      : isConnecting.value
+        ? "正在连接"
+        : s.usingCache
+          ? "离线缓存"
+          : s.cfg.cloudMail && s.cfg.tempMail
+            ? "双邮局在线"
+            : s.cfg.cloudMail
+              ? s.cfg.cloudMail.label || "主力邮局"
+              : s.cfg.tempMail
+                ? s.cfg.tempMail.label || "临时邮箱"
+                : "未连接",
 );
 
 const statusTooltip = computed(() => {
   const parts: string[] = [];
   if (s.cfg.cloudMail) {
-    parts.push(
-      s.syncStatus.cloudDetail ||
+    if (s.syncStatus.cloudLastError) {
+      const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+      parts.push(
+        `主力异常：${s.syncStatus.cloudLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+      );
+    } else if (!s.initialSyncDone) {
+      parts.push("主力正在连接…");
+    } else {
+      const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+      const mode =
+        s.syncStatus.cloudDetail ||
         (s.syncStatus.cloudMode === "ws"
           ? "主力 WSS 实时推送"
-          : "主力邮局已连接"),
-    );
+          : "主力邮局已连接");
+      parts.push(okAt ? `${mode}（${okAt}）` : mode);
+    }
   }
   if (s.cfg.tempMail) {
-    parts.push(
-      s.cfg.tempPollSeconds > 0
-        ? `临时 ${s.cfg.tempPollSeconds}s 轮询`
-        : "临时仅手动刷新",
-    );
+    if (s.syncStatus.tempLastError) {
+      const okAt = clockHm(s.syncStatus.tempLastOkMs);
+      parts.push(
+        `临时异常：${s.syncStatus.tempLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+      );
+    } else if (!s.initialSyncDone) {
+      parts.push("临时正在连接…");
+    } else {
+      const okAt = clockHm(s.syncStatus.tempLastOkMs);
+      const mode =
+        s.cfg.tempPollSeconds > 0
+          ? `临时 ${s.cfg.tempPollSeconds}s 轮询`
+          : "临时仅手动刷新";
+      parts.push(okAt ? `${mode}（${okAt}）` : mode);
+    }
   }
   if (s.cfg.dnd) parts.push("勿扰模式已开启");
   return parts.length ? `${parts.join(" · ")}（点击管理连接）` : "连接与设置";
@@ -102,7 +146,7 @@ const statusTooltip = computed(() => {
       <i
         class="status-dot"
         :class="{
-          online: !hasError && !s.cfg.needsOnboarding,
+          online: isOnline,
           error: hasError,
         }"
       />

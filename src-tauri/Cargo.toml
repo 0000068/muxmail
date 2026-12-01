@@ -1,6 +1,6 @@
 [package]
 name = "muxmail"
-version = "1.7.0"
+version = "1.7.1"
 edition = "2021"
 description = "Local-first, zero-telemetry desktop mail client for cloud-mail and cloudflare_temp_email"
 license = "MIT"
@@ -16,7 +16,7 @@ tauri = { version = "2", features = ["tray-icon", "image-ico", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-clipboard-manager = "2"
+tauri-plugin-clipboard-manager = "2.5"
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
@@ -28,6 +28,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+minisign-verify = "0.3"
 url = "2"
 
 [features]

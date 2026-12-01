@@ -5,6 +5,7 @@ import { codeOf, keyOf, preview, sender } from "../mail-format";
 import type {
   Account,
   ComposeDraft,
+  FetchScope,
   Filter,
   GuideTab,
   Preferences,
@@ -18,9 +19,10 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.7.0";
+export const APP_VERSION = "1.7.1";
 
-const STARRED_STORAGE_KEY = "muxmail:starred:v1";
+const STARRED_STORAGE_KEY = "muxmail:starred:v2";
+const LEGACY_STARRED_KEY = "muxmail:starred:v1";
 const READER_MODE_STORAGE_KEY = "muxmail:reader-mode:v1";
 
 function loadReaderMode(): "chat" | "single" {
@@ -42,22 +44,32 @@ export function setReaderMode(mode: "chat" | "single") {
   }
 }
 
-function loadStarred(): string[] {
+function loadStarredStore(): Record<string, string[]> {
   try {
     const raw = localStorage.getItem(STARRED_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string")
-      : [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, string[]>;
+      }
+    }
+    const legacy = localStorage.getItem(LEGACY_STARRED_KEY);
+    if (legacy) {
+      const arr = JSON.parse(legacy);
+      if (Array.isArray(arr)) {
+        return { _legacy: arr.filter((x): x is string => typeof x === "string") };
+      }
+    }
   } catch {
-    return [];
+    // Ignore corrupt localStorage entries.
   }
+  return {};
 }
 
-function saveStarred(keys: string[]) {
+function saveStarredStore(map: Record<string, string[]>) {
   try {
-    localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(keys.slice(0, 500)));
+    localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(map));
+    localStorage.removeItem(LEGACY_STARRED_KEY);
   } catch {
     // Ignore storage quota issues.
   }
@@ -74,8 +86,11 @@ const defaults: PublicConfig = {
   globalShortcutEnabled: true,
   autostart: false,
   tempPollSeconds: 30,
+  showNotificationDetails: false,
+  tempSessionOnlyCache: true,
   configPath: "",
   needsOnboarding: true,
+  secretsProtected: false,
   cloudMail: null,
   tempMail: null,
 };
@@ -83,10 +98,22 @@ const defaults: PublicConfig = {
 const defaultSyncStatus: SyncStatus = {
   cloudMode: "idle",
   cloudDetail: "",
+  cloudLastOkMs: 0,
+  cloudLastError: "",
   tempMode: "idle",
+  tempLastOkMs: 0,
+  tempLastError: "",
   shortcutRegistered: true,
   dnd: false,
 };
+
+export interface ConfirmDialog {
+  title: string;
+  confirmLabel?: string;
+  secondaryLabel?: string;
+  secondaryAction?: () => Promise<void>;
+  action: () => Promise<void>;
+}
 
 export const s = reactive({
   cfg: structuredClone(defaults),
@@ -112,11 +139,15 @@ export const s = reactive({
   unreadOnly: false,
   sortAsc: false,
   lastSyncedAt: 0,
+  initialSyncDone: false,
   batchMode: false,
   checkedKeys: [] as string[],
-  starredKeys: loadStarred(),
+  starredKeys: [] as string[],
+  quickDrafts: {} as Record<string, string>,
+  uncertainSend: "" as string,
   batchBusy: false,
   selected: "",
+  activeMail: null as UnifiedMail | null,
   cursor: 0,
   more: false,
   total: 0,
@@ -143,14 +174,57 @@ export const s = reactive({
   busy: false,
   notice: "",
   noticeKind: "info" as "info" | "error",
-  confirm: null as null | { title: string; action: () => Promise<void> },
+  confirm: null as null | ConfirmDialog,
 });
 
 const localRead = new Set<string>();
+const lastSelectedByScope: Record<string, string> = {};
+let starredStore = loadStarredStore();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
   lastSentFetchAt = 0,
   timer: ReturnType<typeof setTimeout>;
+
+export function ownerScopeKey(): string {
+  const c = s.cfg.cloudMail
+    ? `${s.cfg.cloudMail.url.toLowerCase()}|${s.cfg.cloudMail.email.toLowerCase()}`
+    : "";
+  const t = s.cfg.tempMail ? s.cfg.tempMail.url.toLowerCase() : "";
+  return `${c}::${t}` || "_none";
+}
+
+function listScopeKey(): string {
+  return `${ownerScopeKey()}|${s.filter}|${s.kind}|${s.account ?? ""}|${s.address}`;
+}
+
+function syncStarredForOwner() {
+  const owner = ownerScopeKey();
+  if (starredStore[owner]) {
+    s.starredKeys = [...starredStore[owner]];
+    return;
+  }
+  if (starredStore._legacy && owner !== "_none") {
+    starredStore[owner] = [...starredStore._legacy];
+    delete starredStore._legacy;
+    saveStarredStore(starredStore);
+    s.starredKeys = [...starredStore[owner]];
+    return;
+  }
+  s.starredKeys = [];
+}
+
+export function selectMail(mail: UnifiedMail | null) {
+  if (!mail) {
+    s.selected = "";
+    s.activeMail = null;
+    return;
+  }
+  const k = keyOf(mail);
+  s.selected = k;
+  s.activeMail = mail;
+  lastSelectedByScope[listScopeKey()] = k;
+  s.uncertainSend = "";
+}
 
 export function openSettings(tab?: SettingsTab) {
   if (tab) s.settingsTab = tab;
@@ -164,26 +238,36 @@ export function notify(message: string, kind: "info" | "error" = "info") {
   clearTimeout(timer);
   timer = setTimeout(() => {
     s.notice = "";
-  }, 4200);
+  }, 4500);
 }
 
-export async function action(fn: () => Promise<unknown>, success?: string) {
+export async function action(
+  fn: () => Promise<unknown>,
+  success?: string,
+): Promise<boolean> {
   try {
     await fn();
     if (success) notify(success, "info");
+    return true;
   } catch (e) {
     notify(String(e), "error");
+    return false;
   }
 }
 
-export const copy = (text: string) =>
-  action(() => api.copy(text), "已复制到剪贴板");
+export const copy = (text: string, secret = false) =>
+  action(
+    () => api.copy(text, secret),
+    secret ? "已安全复制（不写入剪贴板历史）" : "已复制到剪贴板",
+  );
 export const open = (url: string) => action(() => api.open(url));
 export const copyJwt = (address: string) =>
-  action(() => api.copyJwt(address), "访问凭证已复制");
+  action(
+    () => api.copyJwt(address),
+    "访问凭证已安全复制（不写入剪贴板历史）",
+  );
 
 export function openGuide(tab: GuideTab = "start") {
-  s.menu = false;
   s.menu = false;
   s.guideTab = tab;
   s.guide = true;
@@ -196,12 +280,14 @@ export function openConnectTarget(src: Source) {
     s.onboardingTab = src;
   } else {
     s.settingsEditTarget = src;
+    s.settingsTab = "connections";
     s.settings = true;
   }
 }
 
 export async function loadConfig() {
   s.cfg = await api.config();
+  syncStarredForOwner();
 }
 
 export async function loadSyncStatus() {
@@ -266,6 +352,8 @@ export async function checkUpdate(silentError = false) {
       installerName: null,
       installerSize: 0,
       verifiedDownloadReady: false,
+      publisherKeyEmbedded: false,
+      signatureVerified: false,
     };
     return;
   }
@@ -326,11 +414,15 @@ export function resetList() {
   ++generation;
   s.loading = false;
   s.usingCache = false;
+  s.initialSyncDone = false;
   s.mails = [];
   s.inboxPool = [];
   s.sentPool = [];
   lastSentFetchAt = 0;
   s.selected = "";
+  s.activeMail = null;
+  s.quickDrafts = {};
+  s.uncertainSend = "";
   s.errors = [];
   s.accounts = [];
   s.cursor = 0;
@@ -344,6 +436,7 @@ export function resetList() {
   s.batchMode = false;
   s.checkedKeys = [];
   localRead.clear();
+  for (const k of Object.keys(lastSelectedByScope)) delete lastSelectedByScope[k];
   searchSeed = [];
 }
 
@@ -359,8 +452,9 @@ export async function connectionChanged() {
     s.settings = false;
     s.menu = false;
     s.compose = null;
+    starredStore = {};
+    saveStarredStore({});
     s.starredKeys = [];
-    saveStarred([]);
   } else if (!s.onboarding) await refresh();
 }
 
@@ -369,8 +463,18 @@ export async function enter() {
   await refresh();
 }
 
-export async function refresh(append = false) {
+function currentFetchScope(append: boolean): FetchScope {
+  if (append) return "cloud";
+  if (s.filter === "cloud" || s.kind === 1) return "cloud";
+  if (s.filter === "temp") return "temp";
+  return "all";
+}
+
+export async function refresh(append = false, forcedScope?: FetchScope) {
   const ticket = ++generation;
+  const scope = forcedScope ?? currentFetchScope(append);
+  const tempAddr =
+    scope === "temp" && s.address ? s.address : null;
   s.loading = true;
   try {
     const res = await api.inbox({
@@ -378,27 +482,40 @@ export async function refresh(append = false) {
       cloudType: s.filter === "cloud" ? s.kind : 0,
       cloudCursorId: append ? s.cursor : 0,
       searchText: s.serverSearch,
+      scope,
+      tempAddress: tempAddr,
     });
     if (ticket !== generation) return;
-    s.errors = res.errors;
+    s.initialSyncDone = true;
+
+    // Merge errors per fetched scope so retrying one source doesn't hide the other's real error.
+    if (scope === "all") {
+      s.errors = res.errors;
+    } else {
+      s.errors = [
+        ...s.errors.filter((e) => e.source !== scope),
+        ...res.errors,
+      ];
+    }
+
     const cloudFailed = res.errors.some((e) => e.source === "cloud");
     const tempFailed = res.errors.some((e) => e.source === "temp");
     const allConnectedFailed =
-      (!s.cfg.cloudMail || cloudFailed) && (!s.cfg.tempMail || tempFailed);
+      scope === "all" &&
+      (!s.cfg.cloudMail || cloudFailed) &&
+      (!s.cfg.tempMail || tempFailed);
 
     const rows = new Map<string, UnifiedMail>();
     if (s.serverSearch) for (const m of searchSeed) rows.set(keyOf(m), m);
-    // Keep cached rows for any service that failed to reach the network.
-    if (append || cloudFailed || tempFailed) {
-      for (const m of s.mails) {
-        if (
-          (append && m.source === "cloud") ||
-          (m.source === "cloud" && cloudFailed) ||
-          (m.source === "temp" && tempFailed)
-        ) {
-          rows.set(keyOf(m), m);
-        }
-      }
+    for (const m of s.mails) {
+      const keep =
+        (append && m.source === "cloud") ||
+        (scope === "cloud" && m.source === "temp") ||
+        (scope === "temp" && m.source === "cloud") ||
+        (scope === "temp" && tempAddr && m.source === "temp" && m.tempAddress !== tempAddr) ||
+        (m.source === "cloud" && cloudFailed) ||
+        (m.source === "temp" && tempFailed);
+      if (keep) rows.set(keyOf(m), m);
     }
     for (const m of res.mails) {
       if (localRead.has(keyOf(m))) m.unread = false;
@@ -408,27 +525,63 @@ export async function refresh(append = false) {
       (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
     );
     if (s.kind === 1 && s.filter === "cloud") {
-      mergePool("sent", res.mails.filter((m) => m.source === "cloud"));
+      mergePool(
+        "sent",
+        res.mails.filter((m) => m.source === "cloud"),
+      );
     } else {
       mergePool("inbox", s.mails);
     }
+
+    // Refresh activeMail reference if updated in-place.
+    if (s.activeMail) {
+      const updated = s.mails.find((x) => keyOf(x) === keyOf(s.activeMail!));
+      if (updated) s.activeMail = updated;
+    } else {
+      const remembered = lastSelectedByScope[listScopeKey()];
+      if (remembered) {
+        const hit = visible.value.find((x) => keyOf(x) === remembered);
+        if (hit) {
+          s.selected = remembered;
+          s.activeMail = hit;
+        }
+      }
+    }
+
     s.usingCache = allConnectedFailed && s.mails.length > 0;
     if (!allConnectedFailed) s.lastSyncedAt = Date.now();
-    if (!append || !cloudFailed) {
-      if (!cloudFailed) s.accounts = res.cloudAccounts;
+    if (scope !== "temp" && (!append || !cloudFailed)) {
+      if (!cloudFailed && res.cloudAccounts.length) {
+        s.accounts = res.cloudAccounts;
+      }
       s.cursor = res.cloudCursorId;
       s.more = res.cloudHasMore;
       s.total = res.cloudTotal;
     }
-    if (s.cfg.tempMail) s.cfg.tempMail.mailboxes = res.tempMailboxes;
-    if (!append && !s.serverSearch && s.kind === 0 && s.account === null) {
+    if (s.cfg.tempMail && res.tempMailboxes.length) {
+      s.cfg.tempMail.mailboxes = res.tempMailboxes;
+    }
+    if (
+      !append &&
+      !s.serverSearch &&
+      s.kind === 0 &&
+      s.account === null &&
+      scope === "all"
+    ) {
       void refreshCacheStats();
     }
-    if (!append && !s.serverSearch && s.kind === 0 && s.cfg.cloudMail) {
+    if (
+      !append &&
+      !s.serverSearch &&
+      s.kind === 0 &&
+      scope !== "temp" &&
+      s.cfg.cloudMail
+    ) {
       void refreshSentHistory();
     }
   } catch (e) {
     if (ticket === generation) {
+      s.initialSyncDone = true;
       if (s.mails.length) s.usingCache = true;
       notify(String(e), "error");
     }
@@ -439,7 +592,6 @@ export async function refresh(append = false) {
 
 export function mergeIncomingMails(incoming: UnifiedMail[]) {
   if (!incoming.length || s.onboarding) return;
-  // Don't pollute "Sent" list or active server-search results with newly received inbox rows.
   if (s.filter === "cloud" && s.kind === 1) return;
   if (s.serverSearch) return;
 
@@ -519,7 +671,9 @@ export function toggleStar(m: UnifiedMail) {
     s.starredKeys = [k, ...s.starredKeys];
     notify("已加入收藏夹");
   }
-  saveStarred(s.starredKeys);
+  const owner = ownerScopeKey();
+  starredStore[owner] = s.starredKeys.slice(0, 500);
+  saveStarredStore(starredStore);
 }
 
 export const visibleUnreadCount = computed(
@@ -532,15 +686,19 @@ export const checkedMails = computed(() => {
   return visible.value.filter((m) => set.has(keyOf(m)));
 });
 
-export const selected = computed(() =>
-  visible.value.find((m) => keyOf(m) === s.selected),
-);
+// Decoupled reading state: auto-read or filter narrowing never kicks user out of an open email.
+export const selected = computed(() => {
+  if (s.selected) {
+    const inList = visible.value.find((m) => keyOf(m) === s.selected);
+    if (inList) return inList;
+  }
+  return s.activeMail ?? undefined;
+});
 
 function mergePool(target: "inbox" | "sent", items: UnifiedMail[]) {
   if (!items.length) return;
   const rows = new Map<string, UnifiedMail>();
   for (const m of target === "sent" ? s.sentPool : s.inboxPool) {
-    // Drop synthetic local optimistic bubbles once real server records arrive.
     if (target === "sent" && m.id < 0 && items.some((x) => x.id > 0)) continue;
     rows.set(keyOf(m), m);
   }
@@ -563,6 +721,8 @@ export async function refreshSentHistory(force = false) {
       cloudType: 1,
       cloudCursorId: 0,
       searchText: "",
+      scope: "cloud",
+      tempAddress: null,
     });
     const sent = res.mails.filter((m) => m.source === "cloud");
     if (sent.length) mergePool("sent", sent);
@@ -598,11 +758,23 @@ export function peerAddressOf(m: UnifiedMail): string {
     : extractEmailAddr(m.senderAddress) || extractEmailAddr(m.recipient);
 }
 
+export function ownAddressOf(m: UnifiedMail): string {
+  if (m.source === "temp") return (m.tempAddress || "").toLowerCase();
+  if (m.accountId !== null) {
+    const acc = s.accounts.find((a) => a.accountId === m.accountId);
+    if (acc) return acc.email.toLowerCase();
+  }
+  return isOutgoingMail(m)
+    ? extractEmailAddr(m.senderAddress)
+    : extractEmailAddr(m.recipient);
+}
+
 export interface ThreadMessage {
   mail: UnifiedMail;
   direction: "in" | "out";
 }
 
+// Strict alias-scoped conversation thread: same peer AND same own alias never cross-contaminate.
 export const conversationThread = computed<ThreadMessage[]>(() => {
   const cur = selected.value;
   if (!cur) return [];
@@ -611,6 +783,7 @@ export const conversationThread = computed<ThreadMessage[]>(() => {
     return [{ mail: cur, direction: curDir }];
   }
   const peer = peerAddressOf(cur);
+  const curOwn = ownAddressOf(cur);
   const sentKeys = new Set(s.sentPool.map(keyOf));
   const map = new Map<string, ThreadMessage>();
 
@@ -622,9 +795,15 @@ export const conversationThread = computed<ThreadMessage[]>(() => {
       forcedDir ?? (sentKeys.has(k) || isOutgoingMail(mail) ? "out" : "in");
     const mailPeer =
       dir === "out"
-        ? extractEmailAddr(mail.recipient) || extractEmailAddr(mail.senderAddress)
-        : extractEmailAddr(mail.senderAddress) || extractEmailAddr(mail.recipient);
-    if (k !== keyOf(cur) && (!peer || mailPeer !== peer)) return;
+        ? extractEmailAddr(mail.recipient) ||
+          extractEmailAddr(mail.senderAddress)
+        : extractEmailAddr(mail.senderAddress) ||
+          extractEmailAddr(mail.recipient);
+    const mailOwn = ownAddressOf(mail);
+    if (k !== keyOf(cur)) {
+      if (!peer || mailPeer !== peer) return;
+      if (curOwn && mailOwn && mailOwn !== curOwn) return;
+    }
     if (!map.has(k) || dir === "out") {
       map.set(k, { mail, direction: dir });
     }
@@ -636,8 +815,7 @@ export const conversationThread = computed<ThreadMessage[]>(() => {
   consider(cur, curDir);
 
   return [...map.values()].sort(
-    (a, b) =>
-      a.mail.timestampMs - b.mail.timestampMs || a.mail.id - b.mail.id,
+    (a, b) => a.mail.timestampMs - b.mail.timestampMs || a.mail.id - b.mail.id,
   );
 });
 
@@ -649,12 +827,13 @@ watch(
     if (!mail || !mail.unread || !isTauri()) return;
     const targetKey = keyOf(mail);
     autoReadTimer = setTimeout(() => {
-      if (s.selected !== targetKey || !mail.unread) return;
+      const cur = selected.value;
+      if (!cur || keyOf(cur) !== targetKey || !cur.unread) return;
       void api
-        .read(mail.source, mail.id, mail.tempAddress)
+        .read(cur.source, cur.id, cur.tempAddress)
         .then(() => {
-          mail.unread = false;
-          if (mail.source === "temp") localRead.add(targetKey);
+          cur.unread = false;
+          if (cur.source === "temp") localRead.add(targetKey);
         })
         .catch(() => {
           // Silent on auto-read; user can still click manual mark-read.
@@ -699,20 +878,45 @@ export function filter(
     (f === "temp" && !s.cfg.tempMail)
   ) {
     s.settingsEditTarget = f;
+    s.settingsTab = "connections";
     s.settings = true;
     return;
   }
+  const prevScope = listScopeKey();
+  if (s.selected) lastSelectedByScope[prevScope] = s.selected;
+
+  const sameCloudQuery =
+    s.filter === f && s.account === account && s.kind === kind;
   s.filter = f;
   s.account = account;
   s.address = address;
-  s.selected = "";
   s.kind = kind;
-  if (!s.onboarding) changeListScope();
+
+  const remembered = lastSelectedByScope[listScopeKey()] || "";
+  const hit = remembered
+    ? visible.value.find((x) => keyOf(x) === remembered) ?? null
+    : null;
+  s.selected = hit ? remembered : "";
+  s.activeMail = hit;
+
+  if (!s.onboarding) {
+    if (f === "starred" && s.mails.length) {
+      return;
+    }
+    if (f === "temp" && address && s.mails.some((m) => m.tempAddress === address)) {
+      void refresh(false, "temp");
+      return;
+    }
+    if (!sameCloudQuery) {
+      changeListScope();
+    } else {
+      void refresh();
+    }
+  }
 }
 
 export function changeListScope() {
   searchSeed = [];
-  s.selected = "";
   s.mails = [];
   s.more = false;
   void refresh();
@@ -730,7 +934,6 @@ watch(
 );
 
 export function searchHistory() {
-  // Server-side subject hits supplement existing local sender/address/code hits.
   searchSeed = s.search.trim()
     ? visible.value.filter((m) => m.source === "cloud")
     : [];
@@ -748,6 +951,8 @@ export async function prefs(change: Partial<Preferences>) {
     globalShortcutEnabled,
     autostart,
     tempPollSeconds,
+    showNotificationDetails,
+    tempSessionOnlyCache,
   } = s.cfg;
   const next: Preferences = {
     theme,
@@ -758,72 +963,76 @@ export async function prefs(change: Partial<Preferences>) {
     globalShortcutEnabled,
     autostart,
     tempPollSeconds,
+    showNotificationDetails,
+    tempSessionOnlyCache,
     ...change,
   };
-  // HiDPI pointer drag can yield fractional pixels; Rust expects u32.
-  next.listPaneWidth = Math.round(
-    Math.max(260, Math.min(460, next.listPaneWidth)),
-  );
-  next.tempPollSeconds = Math.round(Math.max(0, next.tempPollSeconds));
   await api.preferences(next);
   Object.assign(s.cfg, next);
-  s.syncStatus.dnd = next.dnd;
+  if (change.tempSessionOnlyCache !== undefined) {
+    void refreshCacheStats();
+  }
 }
 
 export async function toggleDnd(enabled: boolean) {
-  const saved = await api.toggleDnd(enabled);
-  s.cfg.dnd = saved;
-  s.syncStatus.dnd = saved;
-  notify(saved ? "已开启勿扰模式，桌面通知已暂停" : "已关闭勿扰模式");
+  await api.toggleDnd(enabled);
+  s.cfg.dnd = enabled;
+  s.syncStatus.dnd = enabled;
 }
 
-export function openCompose(partial?: Partial<ComposeDraft>) {
+export function openCompose(preset?: Partial<ComposeDraft>) {
   if (!s.cfg.cloudMail) {
     s.settingsEditTarget = "cloud";
+    s.settingsTab = "connections";
     s.settings = true;
-    notify("请先连接主力邮局后再发信", "error");
     return;
   }
+  const fallbackAccount =
+    preset?.accountId !== undefined
+      ? preset.accountId
+      : s.account ?? s.accounts[0]?.accountId ?? null;
   s.menu = false;
-  s.menu = false;
-  const defaultAccountId =
-    partial?.accountId ?? s.account ?? s.accounts[0]?.accountId ?? null;
   s.compose = {
-    accountId: defaultAccountId,
-    sendType: partial?.sendType ?? "",
-    replyEmailId: partial?.replyEmailId ?? null,
-    to: partial?.to ?? "",
-    cc: partial?.cc ?? "",
-    bcc: partial?.bcc ?? "",
-    subject: partial?.subject ?? "",
-    text: partial?.text ?? "",
+    accountId: fallbackAccount,
+    sendType: preset?.sendType ?? "",
+    replyEmailId: preset?.replyEmailId ?? null,
+    to: preset?.to ?? "",
+    cc: preset?.cc ?? "",
+    bcc: preset?.bcc ?? "",
+    subject: preset?.subject ?? "",
+    text: preset?.text ?? "",
     dirty: false,
   };
 }
 
-export function requestCloseCompose() {
+export function closeCompose(force = false) {
   if (!s.compose) return;
-  const hasDraft = Boolean(
-    s.compose.dirty ||
-      s.compose.subject.trim() ||
-      s.compose.text.trim() ||
-      s.compose.to.trim(),
-  );
-  if (hasDraft) {
-    ask("放弃当前正在编辑的邮件草稿？", async () => {
+  if (
+    !force &&
+    (s.compose.to.trim() || s.compose.subject.trim() || s.compose.text.trim())
+  ) {
+    ask("放弃当前正在撰写的邮件草稿？", async () => {
       s.compose = null;
     });
-  } else {
-    s.compose = null;
+    return;
   }
+  s.compose = null;
 }
 
-export async function sendEmail(args: SendEmailArgs) {
-  if (s.sending) return false;
+export const requestCloseCompose = () => closeCompose(false);
+
+export interface SendResult {
+  ok: boolean;
+  uncertain: boolean;
+}
+
+export async function sendEmail(args: SendEmailArgs): Promise<SendResult> {
+  if (s.sending) return { ok: false, uncertain: false };
   s.sending = true;
+  s.uncertainSend = "";
   try {
     const sent = await api.sendCloudEmail(args);
-    notify(args.sendType === "reply" ? "回复已发送" : "邮件已发送");
+    notify(args.sendType === "reply" ? "邮局已受理回复" : "邮局已受理发信");
     const acc = s.accounts.find((a) => a.accountId === args.accountId);
     const optimistic: UnifiedMail = {
       ...sent,
@@ -849,18 +1058,30 @@ export async function sendEmail(args: SendEmailArgs) {
       );
     }
     setTimeout(() => void refreshSentHistory(true), 1200);
-    return true;
+    return { ok: true, uncertain: false };
   } catch (e) {
-    notify(String(e), "error");
-    return false;
+    const msg = String(e);
+    const uncertain = /超时|timeout|中断|连接失败|network/i.test(msg);
+    if (uncertain) {
+      s.uncertainSend =
+        "发送请求超时或连接中断，邮局可能已受理。已保留草稿，请先查看「已发送」避免重复发信。";
+      notify("发送结果待确认，已保留草稿，请先检查「已发送」", "error");
+    } else {
+      notify(msg, "error");
+    }
+    return { ok: false, uncertain };
   } finally {
     s.sending = false;
   }
 }
 
-export function ask(title: string, fn: () => Promise<void>) {
+export function ask(
+  title: string,
+  fn: () => Promise<void>,
+  opts?: Partial<Pick<ConfirmDialog, "confirmLabel" | "secondaryLabel" | "secondaryAction">>,
+) {
   s.menu = false;
-  s.confirm = { title, action: fn };
+  s.confirm = { title, action: fn, ...opts };
 }
 
 export async function confirmAction() {
@@ -869,13 +1090,78 @@ export async function confirmAction() {
   if (confirm) await action(confirm.action);
 }
 
-export function destroy(address: string) {
+export async function confirmSecondaryAction() {
+  const confirm = s.confirm;
+  s.confirm = null;
+  if (confirm?.secondaryAction) await action(confirm.secondaryAction);
+}
+
+export function destroy(address: string, localOnly = false) {
+  if (localOnly) {
+    ask(
+      `仅从本机移除 ${address} 的本地凭证与缓存？（不会调用远端销毁接口）`,
+      async () => {
+        await api.destroy(address, true);
+        if (s.address === address) s.address = "";
+        if (s.activeMail?.tempAddress === address) selectMail(null);
+        await loadConfig();
+        await refresh(false, "temp");
+        notify("已从本机移除该临时邮箱");
+      },
+      { confirmLabel: "仅从本机移除" },
+    );
+    return;
+  }
   ask(`销毁 ${address}？服务器上的邮箱和本地凭证将被移除。`, async () => {
-    await api.destroy(address);
-    if (s.address === address) s.address = "";
-    await loadConfig();
-    await refresh();
-    notify("临时邮箱已移除");
+    try {
+      await api.destroy(address, false);
+      if (s.address === address) s.address = "";
+      if (s.activeMail?.tempAddress === address) selectMail(null);
+      await loadConfig();
+      await refresh(false, "temp");
+      notify("临时邮箱已销毁");
+    } catch (e) {
+      const msg = String(e);
+      if (msg.startsWith("SITE_AUTH:")) {
+        ask(
+          msg.replace("SITE_AUTH:", "").trim(),
+          async () => {
+            openConnectTarget("temp");
+          },
+          {
+            confirmLabel: "去更新站点密码",
+            secondaryLabel: "仅从本机移除",
+            secondaryAction: async () => {
+              await api.destroy(address, true);
+              if (s.address === address) s.address = "";
+              await loadConfig();
+              await refresh(false, "temp");
+              notify("已从本机移除该临时邮箱");
+            },
+          },
+        );
+      } else if (msg.startsWith("JWT_AUTH:")) {
+        ask(
+          msg.replace("JWT_AUTH:", "").trim(),
+          async () => {
+            s.boxDialog = "import";
+          },
+          {
+            confirmLabel: "重新导入凭证",
+            secondaryLabel: "仅从本机移除",
+            secondaryAction: async () => {
+              await api.destroy(address, true);
+              if (s.address === address) s.address = "";
+              await loadConfig();
+              await refresh(false, "temp");
+              notify("已从本机移除该临时邮箱");
+            },
+          },
+        );
+      } else {
+        throw e;
+      }
+    }
   });
 }
 
@@ -888,6 +1174,7 @@ export async function makeBox(
   if (s.busy) return;
   if (!s.cfg.tempMail) {
     s.settingsEditTarget = "temp";
+    s.settingsTab = "connections";
     s.settings = true;
     return;
   }
@@ -903,13 +1190,13 @@ export async function makeBox(
     await loadConfig();
     s.filter = "temp";
     s.address = box.address;
-    s.selected = "";
+    selectMail(null);
     notify(
       jwt === undefined
         ? `已创建并复制 ${box.address}`
         : `已导入 ${box.address}`,
     );
-    await refresh();
+    await refresh(false, "temp");
   } catch (e) {
     notify(String(e), "error");
     await action(loadConfig);
@@ -928,7 +1215,7 @@ export function selectRelative(delta: 1 | -1) {
         ? 0
         : list.length - 1
       : Math.max(0, Math.min(list.length - 1, idx + delta));
-  s.selected = keyOf(list[nextIdx]);
+  selectMail(list[nextIdx]);
 }
 
 export function toggleQuickTheme() {
@@ -956,9 +1243,13 @@ export function remove(m: UnifiedMail) {
     s.inboxPool = s.inboxPool.filter((row) => keyOf(row) !== targetKey);
     s.sentPool = s.sentPool.filter((row) => keyOf(row) !== targetKey);
     s.checkedKeys = s.checkedKeys.filter((k) => k !== targetKey);
-    s.selected = nextRow ? keyOf(nextRow) : "";
+    if (s.activeMail && keyOf(s.activeMail) === targetKey) {
+      selectMail(nextRow);
+    } else if (s.selected === targetKey) {
+      selectMail(nextRow);
+    }
     notify("邮件已删除");
-    void refresh();
+    void refresh(false, m.source);
   });
 }
 
@@ -1017,17 +1308,17 @@ async function runChunked<T>(
   concurrency: number,
   worker: (item: T) => Promise<void>,
 ) {
-  let ok = 0,
-    failed = 0;
+  let ok = 0;
+  const failedItems: { item: T; reason: string }[] = [];
   for (let i = 0; i < items.length; i += concurrency) {
     const chunk = items.slice(i, i + concurrency);
     const results = await Promise.allSettled(chunk.map(worker));
-    for (const r of results) {
+    results.forEach((r, idx) => {
       if (r.status === "fulfilled") ok++;
-      else failed++;
-    }
+      else failedItems.push({ item: chunk[idx], reason: String(r.reason) });
+    });
   }
-  return { ok, failed };
+  return { ok, failed: failedItems.length, failedItems };
 }
 
 export async function batchMarkRead(targets?: UnifiedMail[]) {
@@ -1076,8 +1367,11 @@ export function batchDelete() {
           s.mails = s.mails.filter((r) => !removed.has(keyOf(r)));
           s.inboxPool = s.inboxPool.filter((r) => !removed.has(keyOf(r)));
           s.sentPool = s.sentPool.filter((r) => !removed.has(keyOf(r)));
-          if (removed.has(s.selected)) {
-            s.selected = visible.value[0] ? keyOf(visible.value[0]) : "";
+          if (
+            removed.has(s.selected) ||
+            (s.activeMail && removed.has(keyOf(s.activeMail)))
+          ) {
+            selectMail(visible.value[0] ?? null);
           }
         }
         exitBatchMode();
@@ -1095,18 +1389,33 @@ export function destroyAllTempMailboxes() {
   const boxes = [...(s.cfg.tempMail?.mailboxes ?? [])];
   if (!boxes.length || s.busy) return;
   ask(
-    `销毁全部 ${boxes.length} 个本地临时邮箱？服务器上的邮箱和本地凭证将被全部移除。`,
+    `销毁全部 ${boxes.length} 个本地临时邮箱？仅服务端确认销毁的地址会移除本地凭证。`,
     async () => {
       s.busy = true;
       try {
-        const { ok, failed } = await runChunked(boxes, 4, async (b) => {
-          await api.destroy(b.address);
-        });
+        const { ok, failed, failedItems } = await runChunked(
+          boxes,
+          4,
+          async (b) => {
+            await api.destroy(b.address, false);
+          },
+        );
         s.address = "";
         await loadConfig();
-        await refresh();
-        if (failed === 0) notify(`已销毁全部 ${ok} 个临时邮箱`);
-        else notify(`已销毁 ${ok} 个，${failed} 个失败`, "error");
+        await refresh(false, "temp");
+        if (failed === 0) {
+          notify(`已销毁全部 ${ok} 个临时邮箱`);
+        } else {
+          const names = failedItems
+            .slice(0, 3)
+            .map((x) => x.item.address)
+            .join("、");
+          const suffix = failedItems.length > 3 ? " 等" : "";
+          notify(
+            `已销毁 ${ok} 个，${failed} 个失败（${names}${suffix}），失败项已保留本地凭证`,
+            "error",
+          );
+        }
       } finally {
         s.busy = false;
       }

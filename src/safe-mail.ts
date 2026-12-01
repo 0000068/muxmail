@@ -2,7 +2,7 @@ import DOMPurify from "dompurify";
 import { safeLink } from "./mail-format";
 
 const tags =
-  "a abbr b blockquote br caption center code col colgroup dd del div dl dt em h1 h2 h3 h4 h5 h6 hr i img li ol p pre s small span strong sub sup table tbody td th thead tr u ul".split(
+  "a abbr address article aside b blockquote br caption center code col colgroup dd del details div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img li main mark nav ol p pre s section small span strong sub summary sup table tbody td th thead time tr u ul".split(
     " ",
   );
 const forbidden = [
@@ -16,7 +16,14 @@ const forbidden = [
   "link",
   "style",
   "template",
+  "svg",
+  "math",
+  "noscript",
+  "head",
+  "title",
 ];
+const forbiddenSet = new Set(forbidden);
+const tagSet = new Set(tags);
 const raster =
   /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i;
 
@@ -35,12 +42,21 @@ export function mailDocument(
   let blocked = 0;
   let explicitColors = false;
 
-  for (const el of t.content.querySelectorAll("*")) {
+  // Walk elements bottom-up so unwrapping unknown structural containers keeps
+  // legitimate receipt/body text intact while forbidden tags are dropped wholesale.
+  const all = [...t.content.querySelectorAll("*")].reverse();
+  for (const el of all) {
+    if (!el.isConnected) continue;
+    const local = el.localName.toLowerCase();
     if (
       el.namespaceURI !== "http://www.w3.org/1999/xhtml" ||
-      !tags.includes(el.localName)
+      forbiddenSet.has(local)
     ) {
       el.remove();
+      continue;
+    }
+    if (!tagSet.has(local)) {
+      el.replaceWith(...el.childNodes);
       continue;
     }
     const href = el.getAttribute("href") || "",
@@ -69,13 +85,13 @@ export function mailDocument(
       : rules;
     if (kept.length) el.setAttribute("style", kept.join(";"));
 
-    if (span && /^\d{1,2}$/.test(span) && ["td", "th"].includes(el.localName))
+    if (span && /^\d{1,2}$/.test(span) && ["td", "th"].includes(local))
       el.setAttribute("colspan", span);
-    if (el.localName === "a" && safeLink(href)) {
+    if (local === "a" && safeLink(href)) {
       el.setAttribute("href", "#");
       el.setAttribute("data-link", safeLink(href));
     }
-    if (el.localName !== "img") continue;
+    if (local !== "img") continue;
     el.setAttribute("alt", alt || "邮件图片");
     let img = "";
     if (raster.test(src)) img = src;
@@ -113,6 +129,10 @@ export function mailDocument(
     el.removeAttribute("data-img");
   }
 
+  const hasVisibleContent =
+    Boolean((t.content.textContent || "").trim()) ||
+    t.content.querySelector("img") !== null;
+
   const csp = `default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:${allowImages ? " https:" : ""}; font-src data:; base-uri 'none'; form-action 'none'`;
   const palette = darkSurface
     ? `background:#2a2e36;color:#edf0f5;color-scheme:dark;`
@@ -123,12 +143,13 @@ export function mailDocument(
   const hrColor = darkSurface ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.08)";
   const codeBg = darkSurface ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)";
 
-  const bodyPad = compact ? "10px 14px 12px" : "22px 24px";
+  const bodyPad = compact ? "10px 14px 12px" : "20px 22px";
   const fontSize = compact ? "13.5px" : "14.5px";
   const css = `*{box-sizing:border-box}html,body{margin:0;overflow:hidden}body{padding:${bodyPad};${palette}font:${fontSize}/1.65 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow-wrap:anywhere;display:flow-root}p:first-child{margin-top:0}p:last-child{margin-bottom:0}img,table{max-width:100%}img{height:auto;border-radius:6px}table{width:auto!important;table-layout:fixed;border-collapse:collapse}pre{white-space:pre-wrap;padding:12px 14px;border-radius:8px;background:${codeBg};font:13px/1.55 "Cascadia Mono",Consolas,monospace}code{padding:1px 5px;border-radius:4px;background:${codeBg};font-family:"Cascadia Mono",Consolas,monospace;font-size:.9em}blockquote{margin:10px 0;padding:2px 0 2px 14px;border-left:3px solid ${quoteBorder};color:${quoteText}}hr{border:0;border-top:1px solid ${hrColor};margin:16px 0}a{color:${linkColor};text-decoration:none}a:hover{text-decoration:underline}`;
   return {
     blocked,
     explicitColors,
+    hasVisibleContent,
     srcdoc: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><style>${css}</style></head><body>${t.innerHTML}</body></html>`,
   };
 }

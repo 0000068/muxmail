@@ -81,7 +81,13 @@ impl Notifier {
     }
 
     /// Filter out previously seen mails, update tray tooltip, and fire deduplicated OS Toast.
-    pub fn dispatch(&self, app: &AppHandle, dnd: bool, incoming: &[UnifiedMail]) -> Vec<UnifiedMail> {
+    pub fn dispatch(
+        &self,
+        app: &AppHandle,
+        dnd: bool,
+        show_details: bool,
+        incoming: &[UnifiedMail],
+    ) -> Vec<UnifiedMail> {
         let mut fresh = Vec::new();
         {
             let mut ring = self.seen.lock().unwrap_or_else(|e| e.into_inner());
@@ -103,6 +109,21 @@ impl Notifier {
         tray::update_tooltip(app, unread);
 
         if dnd || tray::is_focused_visible(app) {
+            return fresh;
+        }
+
+        if !show_details {
+            let has_cloud = fresh.iter().any(|m| m.source == Source::Cloud);
+            let has_temp = fresh.iter().any(|m| m.source == Source::Temp);
+            let scope = match (has_cloud, has_temp) {
+                (true, true) => "主力与临时邮局",
+                (true, false) => "主力邮局",
+                (false, true) => "临时邮箱",
+                _ => "邮箱",
+            };
+            let title = format!("MuxMail · {scope}");
+            let body = format!("收到 {} 封新邮件，点击查看详情", fresh.len());
+            let _ = app.notification().builder().title(title).body(body).show();
             return fresh;
         }
 

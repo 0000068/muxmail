@@ -2,7 +2,9 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { formatBytes } from "../mail-format";
 import {
+  filter,
   notify,
+  refreshSentHistory,
   requestCloseCompose,
   s,
   sendEmail,
@@ -26,6 +28,9 @@ const showCc = ref(Boolean(s.compose?.cc));
 const showBcc = ref(Boolean(s.compose?.bcc));
 const attachments = ref<LocalAttachment[]>([]);
 const formError = ref("");
+const uncertainSend = ref(false);
+const checkingSent = ref(false);
+const sentCheckHint = ref("");
 
 const accountOptions = computed<SelectOption[]>(() =>
   s.accounts.map((a) => ({
@@ -37,8 +42,8 @@ const accountOptions = computed<SelectOption[]>(() =>
 
 const selectedAccountId = computed({
   get: () => {
-    const id = s.compose?.accountId ?? s.accounts[0]?.accountId;
-    return id ? String(id) : "";
+    const id = s.compose?.accountId ?? null;
+    return id !== null ? String(id) : "";
   },
   set: (v: string) => {
     if (s.compose) s.compose.accountId = v ? Number(v) : null;
@@ -47,7 +52,6 @@ const selectedAccountId = computed({
 
 const selectedAccount = computed(() =>
   s.accounts.find((a) => String(a.accountId) === selectedAccountId.value) ??
-  s.accounts[0] ??
   null,
 );
 
@@ -130,7 +134,9 @@ async function submit() {
 
   const account = selectedAccount.value;
   if (!account) {
-    formError.value = "未找到可用的主力发件账号，请先刷新邮件列表";
+    formError.value = s.accounts.length
+      ? "请先明确选择要使用的发件账号"
+      : "未找到可用的主力发件账号，请先刷新邮件列表";
     return;
   }
   const to = parseAddressList(s.compose.to);
@@ -149,7 +155,9 @@ async function submit() {
     return;
   }
 
-  const ok = await sendEmail({
+  uncertainSend.value = false;
+  sentCheckHint.value = "";
+  const res = await sendEmail({
     accountId: account.accountId,
     name: account.name?.trim() || "",
     sendType: s.compose.sendType,
@@ -168,9 +176,33 @@ async function submit() {
       }),
     ),
   });
-  if (ok) {
+  if (res.ok) {
     s.compose = null;
+  } else if (res.uncertain) {
+    uncertainSend.value = true;
   }
+}
+
+async function checkSentMailbox() {
+  if (checkingSent.value) return;
+  checkingSent.value = true;
+  sentCheckHint.value = "";
+  try {
+    await refreshSentHistory(true);
+    const recent = s.sentPool[0];
+    if (recent && Date.now() - recent.timestampMs < 5 * 60 * 1000) {
+      sentCheckHint.value = `「已发送」最新记录：${recent.subject || "无主题"}（收件人 ${recent.recipient || "未知"}）`;
+    } else {
+      sentCheckHint.value = "「已发送」暂未发现刚刚的发信记录，你可前往核对后再决定是否重发。";
+    }
+  } finally {
+    checkingSent.value = false;
+  }
+}
+
+function goToSentView() {
+  s.compose = null;
+  filter("cloud", null, "", 1);
 }
 
 function onBodyKeydown(e: KeyboardEvent) {
@@ -228,6 +260,7 @@ function insertBodyEmoji(emoji: string) {
             v-if="accountOptions.length"
             v-model="selectedAccountId"
             :options="accountOptions"
+            placeholder="请选择发件账号"
             aria-label="发件账号"
           />
           <span v-else class="muted" style="font-size: 13px">
@@ -341,6 +374,37 @@ function insertBodyEmoji(emoji: string) {
       <p v-if="formError" class="error" style="font-size: 12.5px">
         {{ formError }}
       </p>
+
+      <div v-if="uncertainSend" class="uncertain-banner">
+        <div class="uncertain-copy">
+          <strong>发送结果待确认（草稿已保留）</strong>
+          <small>
+            {{
+              sentCheckHint ||
+              "请求超时或网络中断，邮局可能已受理。建议先检查「已发送」，避免重复发出。"
+            }}
+          </small>
+        </div>
+        <div class="row" style="gap: 6px; flex: none">
+          <button
+            type="button"
+            class="tonal"
+            style="height: 28px; font-size: 12px"
+            :disabled="checkingSent"
+            @click="checkSentMailbox"
+          >
+            {{ checkingSent ? "核对中…" : "检查已发送" }}
+          </button>
+          <button
+            type="button"
+            class="ghost"
+            style="height: 28px; font-size: 12px"
+            @click="goToSentView"
+          >
+            打开已发送
+          </button>
+        </div>
+      </div>
 
       <footer class="compose-foot">
         <div class="row">

@@ -152,6 +152,16 @@ pub async fn success(res: Response) -> Result<Response, String> {
     if status == StatusCode::UNAUTHORIZED {
         return Err("401：凭证已过期，请在设置中重新连接".into());
     }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let wait = res
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(30)
+            .clamp(5, 300);
+        return Err(format!("429:{wait}：邮局限流，请 {wait} 秒后重试"));
+    }
     let detail = limited(res, 4096).await.unwrap_or_default();
     let parsed: Option<Value> = serde_json::from_slice(&detail).ok();
     let text = String::from_utf8_lossy(&detail);

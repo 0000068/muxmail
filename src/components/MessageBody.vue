@@ -38,7 +38,13 @@ const doc = computed(() =>
   ),
 );
 
-const parts = computed(() => p.mail.text.split(/(https:\/\/[^\s<>"（）]+)/gi));
+const useHtml = computed(
+  () => Boolean(p.mail.html.trim()) && (doc.value.hasVisibleContent || !p.mail.text.trim()),
+);
+
+const parts = computed(() =>
+  (p.mail.text || "").split(/(https:\/\/[^\s<>"（）]+)/gi),
+);
 
 let observer: ResizeObserver | undefined;
 function loaded() {
@@ -68,7 +74,7 @@ function loaded() {
 onBeforeUnmount(() => observer?.disconnect());
 </script>
 <template>
-  <template v-if="mail.html">
+  <template v-if="useHtml">
     <aside v-if="doc.blocked" class="img-banner">
       <div class="row">
         <Icon name="shield" :size="15" style="color: var(--salt-highlight-text)" />

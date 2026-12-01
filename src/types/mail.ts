@@ -1,6 +1,8 @@
 export type Theme = "system" | "light" | "dark";
 export type Source = "cloud" | "temp";
 export type Filter = Source | "all" | "starred";
+export type FetchScope = "all" | "cloud" | "temp";
+
 export interface Preferences {
   theme: Theme;
   closeToTray: boolean;
@@ -10,6 +12,8 @@ export interface Preferences {
   globalShortcutEnabled: boolean;
   autostart: boolean;
   tempPollSeconds: number;
+  showNotificationDetails: boolean;
+  tempSessionOnlyCache: boolean;
 }
 export interface CloudInfo {
   url: string;
@@ -41,6 +45,7 @@ export interface TempInfo extends Capabilities {
 export interface PublicConfig extends Preferences {
   configPath: string;
   needsOnboarding: boolean;
+  secretsProtected: boolean;
   cloudMail: CloudInfo | null;
   tempMail: TempInfo | null;
 }
@@ -78,6 +83,8 @@ export interface InboxQuery {
   cloudType: number;
   cloudCursorId: number;
   searchText: string;
+  scope: FetchScope | null;
+  tempAddress: string | null;
 }
 export interface ServiceError {
   source: Source;
@@ -113,7 +120,11 @@ export interface SendEmailArgs {
 export interface SyncStatus {
   cloudMode: "idle" | "connecting" | "ws" | "poll" | "auth_expired" | string;
   cloudDetail: string;
+  cloudLastOkMs: number;
+  cloudLastError: string;
   tempMode: "idle" | "polling" | "disabled" | string;
+  tempLastOkMs: number;
+  tempLastError: string;
   shortcutRegistered: boolean;
   dnd: boolean;
 }
@@ -135,6 +146,8 @@ export interface ComposeDraft {
 export interface CachedInbox {
   schemaVersion: number;
   updatedAtMs: number;
+  cloudOwner: string | null;
+  tempOwner: string | null;
   mails: UnifiedMail[];
   cloudAccounts: Account[];
   cacheBytes: number;
@@ -150,6 +163,8 @@ export interface UpdateInfo {
   installerName: string | null;
   installerSize: number;
   verifiedDownloadReady: boolean;
+  publisherKeyEmbedded: boolean;
+  signatureVerified: boolean;
 }
 export interface UpdateProgress {
   stage: "downloading" | "verifying" | "launching" | "done" | "error" | string;

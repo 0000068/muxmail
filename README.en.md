@@ -1,57 +1,80 @@
 <div align="center">
-  <img src="src-tauri/icons/icon.png" width="96" height="96" alt="MuxMail Logo" />
+  <img src="src-tauri/icons/icon.png" width="88" height="88" alt="MuxMail Logo" />
   <h1>MuxMail</h1>
-  <p><b>Lightweight, local-first, zero-telemetry desktop mail client for self-hosted Cloudflare mail servers</b></p>
+  <p><b>Lightweight, local-first, zero-telemetry Windows desktop mail client for self-hosted Cloudflare mail servers</b></p>
   <p>
+    <a href="https://github.com/0000068/muxmail/releases/latest"><b>Download Windows x64 (~4 MB)</b></a> ·
     <a href="README.md">简体中文</a> ·
-    <a href="https://github.com/0000068/muxmail/releases">Download</a> ·
-    <a href="#self-hosting-quick-start">Self-Hosting Guide</a> ·
-    <a href="#security--zero-telemetry">Security</a>
+    <a href="#capability-matrix">Capabilities</a> ·
+    <a href="#self-hosting--same-domain-routing">Self-Hosting Guide</a> ·
+    <a href="#security--network-transparency">Security</a>
   </p>
+  <p><sub>~4 MB NSIS/MSI installer (uses built-in Windows WebView2) · Windows DPAPI encrypted credentials · Zero telemetry</sub></p>
 </div>
+
+<br />
+
+<p align="center">
+  <img src="docs/screenshots/light.png" alt="MuxMail Light Theme Showcase (Synthetic Data)" width="100%" />
+</p>
+<details>
+  <summary>View Dark Theme Screenshot (Soft Obsidian-Slate)</summary>
+  <br />
+  <img src="docs/screenshots/dark.png" alt="MuxMail Dark Theme Showcase (Synthetic Data)" width="100%" />
+</details>
 
 ---
 
 ## Overview
 
-**MuxMail** unifies two popular self-hosted Cloudflare Workers email backends into a single **~4 MB native Windows installer** (built with Tauri v2, Rust async networking, and a calm, editorial 3-column desktop mail interface):
+**MuxMail** unifies two popular self-hosted Cloudflare Workers email backends into a single lightweight Windows desktop client (Tauri v2 + Vue 3 + Rust):
 
 - **[maillab/cloud-mail](https://github.com/maillab/cloud-mail)** — primary multi-alias custom-domain mail server (inbox, sent, quick-reply, forward, compose with attachments, real-time WSS push).
-- **[dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email)** — disposable temporary inbox (1-click random subdomain mailboxes, server-side WASM parsed mails, inline OTP copy, instant destroy).
+- **[dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email)** — disposable temporary inbox (1-click random subdomain mailboxes, server-side WASM parsed mails, stationary inline OTP copy, safe destroy/local-remove).
 
 You can connect **either one or both**, with bare-domain `https://` auto-completion and zero backend modifications required.
 
 ---
 
-## Key Features
+## Capability Matrix
 
-- **3-Column Layout + Telegram-Style Two-Way Chat Reader**: Permanent collapsible left navigation rail (Compose, All Inbox, Starred, Sent, per-account unread badges, 1-click temp mailbox generator & vault), focused full-height mail list, and a **Telegram-style two-way conversation canvas** (chronological incoming/outgoing bubbles grouped by contact & date pills, compact chat bubbles for short replies, auto-expanded rich HTML cards for newsletters/OTP mails, instant switch between Chat / Single view, and sleek bottom composer).
-- **Batch Management & Context Menus**: Toggle batch mode or use `Ctrl+Click` / `Shift+Click` (`Ctrl+A` select all) for batch mark-read and batch delete across both backends; 1-click mark-all-read, clear-all temp mailboxes, sort order toggle, and frosted right-click context menus.
-- **Starred Emails & 1-Click Inline OTP Copy**: Star any primary or temporary email (`S`) into your local Starred view; copy detected verification codes directly from the list row without even opening the email, and filter unread (`U`).
-- **Quick-Reply, Forward & Emoji Picker**: Bottom quick-reply bar locks to the incoming `accountId` (`Ctrl+Enter` to send); includes a built-in lightweight Emoji picker in both Quick-Reply and `ComposeModal` (`Ctrl+N`), plus Forward, Copy Body, Copy Verification Link, CC/BCC, and up to 10 attachments (10 MB).
-- **Real-Time Background Sync + Proxy Fallback**: Native Rust `tokio-tungstenite` connects to `WSS /realtime` with matching `Origin` & `Authorization` headers, automatically falling back to 20s incremental polling if a proxy blocks WebSocket tunnels; configurable `15s / 30s / 60s / off` polling for temporary mailboxes.
-- **Native Desktop Integration**: Deduplicated Windows Toast notifications, system tray unread tooltip, Do-Not-Disturb sync, global `Alt+M` show/hide hotkey, and silent autostart.
-- **Instant Offline Cache & Lossless In-App Updates**: Bounded 200-mail local cache renders immediately on startup; 2-column Settings includes opt-in GitHub Releases check with **SHA-256 verification** and automatic passive in-place updates (`/P /UPDATE /R`) that preserve all local config, caches, and autostart entries.
-
----
-
-## Self-Hosting Quick Start
-
-MuxMail is a local client and does not host email accounts. To get started (an interactive 3-tab guide is also built right into the app's top-right guide icon):
-
-1. Point a personal domain to a free [Cloudflare](https://dash.cloudflare.com) account and enable **Email Routing**.
-2. Deploy one or both upstream open-source backends:
-   - **Primary Mail**: [maillab/cloud-mail](https://github.com/maillab/cloud-mail) ([Docs](https://doc.skymail.ink)) — pair with free [Resend](https://resend.com) for outbound sending.
-   - **Temp Mail**: [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) ([Docs](https://temp-mail-docs.awsl.uk)) — set `PASSWORDS` to protect your instance and optionally enable `RANDOM_SUBDOMAIN_DOMAINS`.
-3. Download MuxMail from [GitHub Releases](https://github.com/0000068/muxmail/releases), enter your instance domain(s) (`https://` auto-completed), and connect.
+| Capability | Primary Mail (`cloud-mail`) | Temp Mail (`cloudflare_temp_email`) |
+| :--- | :--- | :--- |
+| **Sync & Push** | Native Rust `WSS /realtime` push (auto-falls back to 20s polling with 429 `Retry-After` backoff) | Configurable `15s / 30s / 60s / off` polling, up to **30** recent messages per temp address |
+| **Sending & Reply** | Full compose, forward, CC/BCC, and quick-reply strictly locked to the selected alias, parent email ID & subject with isolated per-target drafts | Receive-only (protects custom domain sender reputation) |
+| **Attachments** | Send up to 10 files (10 MB total) and download directly in-app | Lists attachment metadata; opens in your self-hosted web app |
+| **Address Creation** | Syncs all primary aliases with per-alias unread badges and alias-scoped threads | 1-click random / subdomain / custom prefix / JWT import (if Turnstile is enabled on your server, create in web UI and import the JWT) |
+| **OTP & Secrets** | Stationary inline OTP chip (never hidden on hover) using secret clipboard (`write_secret`) | Same; JWT copy is placed in secondary menu and uses secret clipboard |
+| **Delete / Destroy** | Single and batch deletion | Distinguishes remote destroy vs. local-only removal; keeps local JWT intact on `401` auth errors |
+| **Offline Cache** | Owner-scoped (`origin + email`) bounded 200-mail cache | Session-only by default (does not persist OTPs to disk; toggleable in Settings) |
 
 ---
 
-## Security & Zero-Telemetry
+## Security & Network Transparency
 
-- **Zero Telemetry / Zero Relay**: All mail traffic goes directly from your machine to the HTTPS origin(s) you configure, enforced by a Rust origin allowlist.
-- **Opt-In Updates Only**: MuxMail never phones home on startup. GitHub Releases is contacted only when you explicitly click **Check for Updates**, and downloaded installers must pass strict `SHA-256` verification against `SHA256SUMS.txt`.
-- **Sandboxed HTML Reading**: DOMPurify sanitization + restricted `<iframe sandbox>` + remote tracking image blocker enabled by default.
+### All Outbound Network Actions (Strictly 3, Zero Telemetry)
+1. **Your Primary Mail Instance**: Direct HTTPS/WSS calls only to the origin you configured.
+2. **Your Temp Mail Instance**: Direct HTTPS calls only to the origin you configured.
+3. **Opt-In Update Check**: Never phones home on startup; contacts `api.github.com/repos/0000068/muxmail/releases/latest` only when you manually click **Check for Updates**.
+
+### Hardening Details
+- **Windows DPAPI Credential Encryption**: Primary token, temp site password, and every temp mailbox JWT are encrypted on disk via Windows `CryptProtectData` (current-user scope), with automatic round-trip verified migration.
+- **Privacy-Safe Notifications**: Desktop Toast notifications hide sender, subject, and OTP details by default (opt-in toggle in Settings).
+- **Immutable Releases & Dual Verification**: Release workflow refuses to overwrite existing release assets; updater enforces `SHA256SUMS.txt` integrity and verifies independent Ed25519 / Minisign signatures (`SHA256SUMS.txt.sig`) when a publisher public key is embedded at build time.
+- **Sandboxed HTML Rendering**: DOMPurify preserves structural containers (`<section>`, `<article>`, etc.) with plain-text fallback, rendered inside `<iframe sandbox>` with remote image blocking enabled by default.
+
+---
+
+## Self-Hosting & Same-Domain Routing
+
+1. Add your domain to [Cloudflare](https://dash.cloudflare.com) (free plan) and enable **Email Routing**.
+2. Deploy one or both upstream projects:
+   - **Primary**: [maillab/cloud-mail](https://github.com/maillab/cloud-mail) ([Docs](https://doc.skymail.ink)) — tested with `v3.6.0`.
+   - **Temp**: [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) ([Docs](https://temp-mail-docs.awsl.uk)) — tested with `v1.15.0`.
+3. **Running Both on One Domain**:
+   - Route specific named addresses (e.g. `me@yourdomain.com`, `work@yourdomain.com`) via **Custom Address Rules** → `cloud-mail` Worker.
+   - Route **Catch-All** → `cloudflare_temp_email` Worker (or assign a dedicated subdomain/domain to temp mail).
+4. Connect in MuxMail and send a test email from an external mailbox to verify end-to-end routing.
 
 ---
 

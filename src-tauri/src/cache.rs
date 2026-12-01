@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::adapters::{cloud_mail, Source, UnifiedMail};
 
-const CACHE_SCHEMA: u32 = 1;
+const CACHE_SCHEMA: u32 = 2;
 const MAX_CACHED_MAILS: usize = 200;
 const MAX_CACHED_HTML_BYTES: usize = 256 * 1024;
 
@@ -20,6 +20,8 @@ const MAX_CACHED_HTML_BYTES: usize = 256 * 1024;
 pub struct CachedInbox {
     pub schema_version: u32,
     pub updated_at_ms: u64,
+    pub cloud_owner: Option<String>,
+    pub temp_owner: Option<String>,
     pub mails: Vec<UnifiedMail>,
     pub cloud_accounts: Vec<cloud_mail::Account>,
     pub cache_bytes: u64,
@@ -92,16 +94,61 @@ impl MailCache {
         }
     }
 
-    pub fn snapshot(&self) -> CachedInbox {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    pub fn snapshot_for(
+        &self,
+        cloud_owner: Option<&str>,
+        temp_owner: Option<&str>,
+        allow_temp_cache: bool,
+    ) -> CachedInbox {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let cloud_match =
+            cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner;
+        let temp_match = allow_temp_cache
+            && temp_owner.is_some()
+            && guard.temp_owner.as_deref() == temp_owner;
+
+        let mails = guard
+            .mails
+            .iter()
+            .filter(|m| match m.source {
+                Source::Cloud => cloud_match,
+                Source::Temp => temp_match,
+            })
+            .cloned()
+            .collect();
+
+        CachedInbox {
+            schema_version: CACHE_SCHEMA,
+            updated_at_ms: guard.updated_at_ms,
+            cloud_owner: if cloud_match {
+                guard.cloud_owner.clone()
+            } else {
+                None
+            },
+            temp_owner: if temp_match {
+                guard.temp_owner.clone()
+            } else {
+                None
+            },
+            mails,
+            cloud_accounts: if cloud_match {
+                guard.cloud_accounts.clone()
+            } else {
+                Vec::new()
+            },
+            cache_bytes: if cloud_match || temp_match {
+                guard.cache_bytes
+            } else {
+                0
+            },
+        }
     }
 
     fn commit_locked(&self, guard: &mut CachedInbox) {
         guard.schema_version = CACHE_SCHEMA;
-        guard.mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
+        guard
+            .mails
+            .sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
         guard.mails.truncate(MAX_CACHED_MAILS);
         guard.updated_at_ms = now_ms();
         if let Ok(len) = persist(&self.path, guard) {
@@ -109,41 +156,64 @@ impl MailCache {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn replace_primary(
         &self,
         mails: &[UnifiedMail],
         accounts: &[cloud_mail::Account],
         keep_existing_cloud: bool,
         keep_existing_temp: bool,
-        has_cloud: bool,
-        has_temp: bool,
+        cloud_owner: Option<&str>,
+        temp_owner: Option<&str>,
+        allow_temp_cache: bool,
     ) {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let mut map: HashMap<(Source, Option<String>, i64), UnifiedMail> = HashMap::new();
+        let cloud_same = cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner;
+        let temp_same =
+            allow_temp_cache && temp_owner.is_some() && guard.temp_owner.as_deref() == temp_owner;
 
+        let mut map: HashMap<(Source, Option<String>, i64), UnifiedMail> = HashMap::new();
         for old in &guard.mails {
             let retain = match old.source {
-                Source::Cloud => has_cloud && keep_existing_cloud,
-                Source::Temp => has_temp && keep_existing_temp,
+                Source::Cloud => cloud_same && keep_existing_cloud,
+                Source::Temp => temp_same && keep_existing_temp,
             };
             if retain {
                 map.insert(mail_key(old), old.clone());
             }
         }
         for m in mails {
-            map.insert(mail_key(m), trim_mail(m.clone()));
+            let allow = match m.source {
+                Source::Cloud => cloud_owner.is_some(),
+                Source::Temp => allow_temp_cache && temp_owner.is_some(),
+            };
+            if allow {
+                map.insert(mail_key(m), trim_mail(m.clone()));
+            }
         }
 
         guard.mails = map.into_values().collect();
-        if has_cloud && !keep_existing_cloud {
+        guard.cloud_owner = cloud_owner.map(str::to_owned);
+        guard.temp_owner = if allow_temp_cache {
+            temp_owner.map(str::to_owned)
+        } else {
+            None
+        };
+        if cloud_owner.is_some() && !keep_existing_cloud {
             guard.cloud_accounts = accounts.to_vec();
-        } else if !has_cloud {
+        } else if !cloud_same {
             guard.cloud_accounts.clear();
         }
         self.commit_locked(&mut guard);
     }
 
-    pub fn merge_incoming(&self, incoming: &[UnifiedMail]) {
+    pub fn merge_incoming(
+        &self,
+        incoming: &[UnifiedMail],
+        cloud_owner: Option<&str>,
+        temp_owner: Option<&str>,
+        allow_temp_cache: bool,
+    ) {
         if incoming.is_empty() {
             return;
         }
@@ -151,13 +221,39 @@ impl MailCache {
         let mut map: HashMap<(Source, Option<String>, i64), UnifiedMail> = guard
             .mails
             .drain(..)
+            .filter(|m| match m.source {
+                Source::Cloud => {
+                    cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner
+                }
+                Source::Temp => {
+                    allow_temp_cache
+                        && temp_owner.is_some()
+                        && guard.temp_owner.as_deref() == temp_owner
+                }
+            })
             .map(|m| (mail_key(&m), m))
             .collect();
+
+        let mut changed = false;
         for m in incoming {
-            map.insert(mail_key(m), trim_mail(m.clone()));
+            match m.source {
+                Source::Cloud if cloud_owner.is_some() => {
+                    guard.cloud_owner = cloud_owner.map(str::to_owned);
+                    map.insert(mail_key(m), trim_mail(m.clone()));
+                    changed = true;
+                }
+                Source::Temp if allow_temp_cache && temp_owner.is_some() => {
+                    guard.temp_owner = temp_owner.map(str::to_owned);
+                    map.insert(mail_key(m), trim_mail(m.clone()));
+                    changed = true;
+                }
+                _ => {}
+            }
         }
         guard.mails = map.into_values().collect();
-        self.commit_locked(&mut guard);
+        if changed {
+            self.commit_locked(&mut guard);
+        }
     }
 
     pub fn mark_read(&self, source: Source, id: i64, temp_address: Option<&str>) {
@@ -179,9 +275,9 @@ impl MailCache {
     pub fn remove_mail(&self, source: Source, id: i64, temp_address: Option<&str>) {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let before = guard.mails.len();
-        guard
-            .mails
-            .retain(|m| !(m.source == source && m.id == id && m.temp_address.as_deref() == temp_address));
+        guard.mails.retain(|m| {
+            !(m.source == source && m.id == id && m.temp_address.as_deref() == temp_address)
+        });
         if guard.mails.len() != before {
             self.commit_locked(&mut guard);
         }
@@ -190,8 +286,14 @@ impl MailCache {
     pub fn prune_source(&self, source: Source) {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         guard.mails.retain(|m| m.source != source);
-        if source == Source::Cloud {
-            guard.cloud_accounts.clear();
+        match source {
+            Source::Cloud => {
+                guard.cloud_owner = None;
+                guard.cloud_accounts.clear();
+            }
+            Source::Temp => {
+                guard.temp_owner = None;
+            }
         }
         self.commit_locked(&mut guard);
     }
@@ -209,13 +311,13 @@ impl MailCache {
 
     pub fn clear(&self) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if self.path.exists() {
+            fs::remove_file(&self.path).map_err(|e| format!("无法删除本地缓存文件：{e}"))?;
+        }
         *guard = CachedInbox {
             schema_version: CACHE_SCHEMA,
             ..Default::default()
         };
-        if self.path.exists() {
-            fs::remove_file(&self.path).map_err(|e| format!("无法清除本地缓存：{e}"))?;
-        }
         Ok(())
     }
 }

@@ -6,6 +6,7 @@ import { api } from "./api/ipc";
 import {
   action,
   confirmAction,
+  confirmSecondaryAction,
   exitBatchMode,
   filter,
   init,
@@ -148,8 +149,23 @@ function keys(e: KeyboardEvent) {
 
 const unlisteners: (() => void)[] = [];
 let disposed = false;
+let lastWinWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
+
+function onWinResize() {
+  const w = window.innerWidth;
+  if (lastWinWidth >= 980 && w < 980) {
+    s.sidebarOpen = false;
+  } else if (lastWinWidth < 980 && w >= 980) {
+    s.sidebarOpen = true;
+  }
+  lastWinWidth = w;
+}
 
 onMounted(async () => {
+  if (window.innerWidth < 980) {
+    s.sidebarOpen = false;
+  }
+  window.addEventListener("resize", onWinResize);
   window.addEventListener("keydown", keys);
   system.addEventListener("change", applyTheme);
   await init();
@@ -190,6 +206,7 @@ onBeforeUnmount(() => {
   disposed = true;
   for (const fn of unlisteners) fn();
   unlisteners.length = 0;
+  window.removeEventListener("resize", onWinResize);
   window.removeEventListener("keydown", keys);
   system.removeEventListener("change", applyTheme);
 });
@@ -225,7 +242,16 @@ onBeforeUnmount(() => {
         </p>
         <div class="modal-foot">
           <button autofocus @click="s.confirm = null">取消</button>
-          <button class="danger-btn" @click="confirmAction">确认执行</button>
+          <button
+            v-if="s.confirm.secondaryLabel && s.confirm.secondaryAction"
+            type="button"
+            @click="confirmSecondaryAction"
+          >
+            {{ s.confirm.secondaryLabel }}
+          </button>
+          <button class="danger-btn" @click="confirmAction">
+            {{ s.confirm.confirmLabel || "确认执行" }}
+          </button>
         </div>
       </div>
     </div>

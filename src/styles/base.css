@@ -1861,37 +1861,45 @@ fieldset {
   opacity: 0.82;
 }
 
-.row-quick-actions {
+.row-quick-actions,
+.row-otp-more {
   position: absolute;
   right: 8px;
-  top: 50%;
-  transform: translate3d(5px, -50%, 0);
+  top: 6px;
+  transform: translate3d(4px, 0, 0);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 9px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
   background: var(--salt-popup);
   box-shadow: var(--salt-shadow-btn);
   opacity: 0;
   pointer-events: none;
+  z-index: 2;
   transition:
-    opacity 0.16s ease,
-    transform 0.22s var(--ease-spring);
+    opacity 0.14s ease,
+    transform 0.2s var(--ease-spring);
 }
 
 .mail-row:hover .row-quick-actions,
-.mail-row:focus-within .row-quick-actions {
+.mail-row:focus-within .row-quick-actions,
+.mail-row:hover .row-otp-more,
+.mail-row:focus-within .row-otp-more {
   opacity: 1;
   pointer-events: auto;
-  transform: translate3d(0, -50%, 0);
+  transform: translate3d(0, 0, 0);
 }
 
+/* Only hide Line-1 timestamp on hover; NEVER hide Line-2 OTP chip or indicators */
 .mail-row:hover .mail-time,
-.mail-row:focus-within .mail-time,
-.mail-row:hover .mail-indicators,
-.mail-row:focus-within .mail-indicators {
+.mail-row:focus-within .mail-time {
   opacity: 0;
+}
+
+.mail-row.has-otp:hover .mail-indicators,
+.mail-row.has-otp:focus-within .mail-indicators {
+  opacity: 1;
 }
 
 .quick-icon-btn {
@@ -1940,6 +1948,12 @@ fieldset {
   width: 36px;
   height: 36px;
   font-size: 14px;
+}
+
+.avatar-list {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
 }
 
 .avatar-badge {
@@ -2521,12 +2535,18 @@ fieldset {
   gap: 12px;
 }
 
+.chat-header.compact {
+  padding: 0 12px;
+  gap: 8px;
+}
+
 .chat-peer {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  min-width: 140px;
   flex: 1;
+  overflow: hidden;
 }
 
 .avatar-chat {
@@ -2589,7 +2609,8 @@ fieldset {
   align-items: center;
   gap: 4px;
   height: 18px;
-  max-width: 260px;
+  max-width: 100%;
+  min-width: 0;
   padding: 0 4px;
   margin-left: -4px;
   border-radius: 5px;
@@ -2672,10 +2693,219 @@ fieldset {
 }
 
 .chat-body-shell {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.empty-hint {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--salt-sub-text);
+}
+
+/* Top-Aligned Single-Mail Document Mode */
+.doc-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18px clamp(16px, 3vw, 28px) 24px;
+}
+
+.doc-card {
+  width: min(820px, 100%);
+  margin: 0 auto;
+  border-radius: 14px;
+  background: var(--pane-list);
+  box-shadow: var(--salt-shadow-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--salt-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.doc-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.doc-date {
+  font-size: 12px;
+  color: var(--salt-sub-text);
+}
+
+.doc-subject {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 680;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: var(--salt-text);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.doc-meta-grid {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.doc-meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.doc-meta-row dt {
+  width: 44px;
+  flex: none;
+  color: var(--salt-tertiary-text);
+  font-weight: 500;
+}
+
+.doc-meta-row dd {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+
+.doc-addr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-text);
+  font-size: 12.5px;
+  font-weight: 480;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.doc-addr-btn:hover {
+  background: var(--salt-sub-bg-hover);
+  box-shadow: none;
+}
+
+.doc-otp {
+  margin: 12px 22px 0;
+}
+
+.doc-body {
+  padding: 14px 22px 16px;
+}
+
+.doc-atts {
+  padding: 12px 22px 18px;
+  border-top: 1px solid var(--salt-divider);
+}
+
+/* Floating New Mail Pill when user scrolled up */
+.chat-new-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  z-index: 6;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-primary-bg);
+  color: var(--salt-primary-fg);
+  box-shadow: var(--salt-shadow-pop);
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+
+.chat-new-pill:hover {
+  background: var(--salt-primary-bg-hover);
+}
+
+/* Locked Reply Context Strip & Uncertain Send Recovery Banner */
+.tg-reply-context {
+  width: min(820px, 100%);
+  margin: 0 auto 6px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--salt-sub-text);
+}
+
+.tg-context-line strong {
+  font-weight: 600;
+  color: var(--salt-text);
+}
+
+.tg-pick-label {
+  color: var(--salt-warning);
+  font-weight: 600;
+  flex: none;
+}
+
+.tg-pick-select {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--salt-stroke-strong);
+  background: var(--pane-list);
+  color: var(--salt-text);
+  font-size: 12px;
+}
+
+.tg-uncertain-bar,
+.uncertain-banner {
+  width: min(820px, 100%);
+  margin: 0 auto 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--salt-warning-soft);
+  color: var(--salt-warning);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.uncertain-banner {
+  width: 100%;
+  margin: 0;
+}
+
+.uncertain-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uncertain-copy strong {
+  font-size: 12.5px;
+}
+
+.uncertain-copy small {
+  color: var(--salt-sub-text);
+  line-height: 1.45;
 }
 
 .chat-stream {

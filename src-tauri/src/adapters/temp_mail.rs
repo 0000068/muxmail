@@ -239,11 +239,30 @@ pub async fn destroy(http: &Http, t: &Temp, address: &str) -> Result<(), String>
             None,
         )
         .await?;
-    if matches!(
-        res.status(),
-        StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED
-    ) {
+    let status = res.status();
+    if status.is_success() || status == StatusCode::NOT_FOUND {
         return Ok(());
+    }
+    if status == StatusCode::UNAUTHORIZED {
+        let body = res.text().await.unwrap_or_default();
+        let lower = body.to_ascii_lowercase();
+        let looks_like_site_pwd = lower.contains("custom auth")
+            || lower.contains("x-custom-auth")
+            || lower.contains("password")
+            || lower.contains("need auth");
+        // Verify whether the site password itself is rejected before blaming the address JWT.
+        let site_rejected = if looks_like_site_pwd {
+            true
+        } else {
+            probe(http, &t.url, &t.site_password)
+                .await
+                .is_err_and(|e| e.contains("401") || e.contains("密码"))
+        };
+        return if site_rejected {
+            Err("SITE_AUTH: 临时邮局站点访问密码无效或已轮换，远端邮箱可能仍在收信，已保留本地凭证。请先在设置中更新站点密码后再销毁。".into())
+        } else {
+            Err("JWT_AUTH: 该临时邮箱的地址凭证 (JWT) 未通过服务端校验，已保留本地凭证。可重新导入有效凭证，或右键选择「仅从本机移除」。".into())
+        };
     }
     http::success(res).await.map(|_| ())
 }

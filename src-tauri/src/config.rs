@@ -6,6 +6,8 @@ use std::{
     sync::Mutex,
 };
 
+use crate::dpapi;
+
 pub fn normalize_poll_seconds(seconds: u32) -> u32 {
     match seconds {
         0 => 0,
@@ -35,6 +37,8 @@ pub struct Preferences {
     pub global_shortcut_enabled: bool,
     pub autostart: bool,
     pub temp_poll_seconds: u32,
+    pub show_notification_details: bool,
+    pub temp_session_only_cache: bool,
 }
 
 impl Default for Preferences {
@@ -48,6 +52,8 @@ impl Default for Preferences {
             global_shortcut_enabled: true,
             autostart: false,
             temp_poll_seconds: 30,
+            show_notification_details: false,
+            temp_session_only_cache: true,
         }
     }
 }
@@ -133,6 +139,24 @@ pub struct AppConfig {
     pub temp_epoch: u64,
 }
 
+impl AppConfig {
+    pub fn cloud_owner(&self) -> Option<String> {
+        self.cloud_mail.as_ref().map(|c| {
+            format!(
+                "{}|{}",
+                c.info.url.trim().to_ascii_lowercase(),
+                c.info.email.trim().to_ascii_lowercase()
+            )
+        })
+    }
+
+    pub fn temp_owner(&self) -> Option<String> {
+        self.temp_mail
+            .as_ref()
+            .map(|t| t.url.trim().to_ascii_lowercase())
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -166,6 +190,7 @@ pub struct PublicConfig {
     prefs: Preferences,
     config_path: String,
     needs_onboarding: bool,
+    secrets_protected: bool,
 }
 
 pub struct Store {
@@ -173,14 +198,62 @@ pub struct Store {
     config: Mutex<AppConfig>,
 }
 
+fn protect_for_disk(config: &AppConfig) -> io::Result<AppConfig> {
+    let mut on_disk = config.clone();
+    if let Some(cloud) = &mut on_disk.cloud_mail {
+        cloud.token = dpapi::protect(&cloud.token)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    }
+    if let Some(temp) = &mut on_disk.temp_mail {
+        temp.site_password = dpapi::protect(&temp.site_password)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        for b in &mut temp.mailboxes {
+            b.jwt = dpapi::protect(&b.jwt)
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        }
+    }
+    Ok(on_disk)
+}
+
+fn unprotect_from_disk(config: &mut AppConfig) -> io::Result<bool> {
+    let mut needs_migration = false;
+    if let Some(cloud) = &mut config.cloud_mail {
+        if !cloud.token.is_empty() && !dpapi::is_protected(&cloud.token) && dpapi::is_supported() {
+            needs_migration = true;
+        }
+        cloud.token = dpapi::unprotect(&cloud.token)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    }
+    if let Some(temp) = &mut config.temp_mail {
+        if !temp.site_password.is_empty()
+            && !dpapi::is_protected(&temp.site_password)
+            && dpapi::is_supported()
+        {
+            needs_migration = true;
+        }
+        temp.site_password = dpapi::unprotect(&temp.site_password)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        for b in &mut temp.mailboxes {
+            if !b.jwt.is_empty() && !dpapi::is_protected(&b.jwt) && dpapi::is_supported() {
+                needs_migration = true;
+            }
+            b.jwt = dpapi::unprotect(&b.jwt)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        }
+    }
+    Ok(needs_migration)
+}
+
 fn persist(path: &Path, config: &AppConfig) -> io::Result<()> {
+    let on_disk = protect_for_disk(config)?;
+    let bytes = serde_json::to_vec_pretty(&on_disk)?;
     let tmp = path.with_extension("tmp");
     let result = (|| {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(config)?)?;
+        f.write_all(&bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, path) // Windows: replace existing file without unlinking the original first.
+        fs::rename(&tmp, path) // Windows: atomic replace without unlinking original first.
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);
@@ -198,7 +271,13 @@ impl Store {
                 if raw["schemaVersion"] == 2 {
                     let mut cfg: AppConfig = serde_json::from_value(raw)?;
                     cfg.prefs.list_pane_width = cfg.prefs.list_pane_width.clamp(260, 460);
-                    cfg.prefs.temp_poll_seconds = normalize_poll_seconds(cfg.prefs.temp_poll_seconds);
+                    cfg.prefs.temp_poll_seconds =
+                        normalize_poll_seconds(cfg.prefs.temp_poll_seconds);
+                    let needs_migration = unprotect_from_disk(&mut cfg)?;
+                    if needs_migration {
+                        // Migrate legacy plaintext credentials to DPAPI after verifying round-trip decrypt.
+                        persist(&path, &cfg)?;
+                    }
                     cfg
                 } else if raw.get("schemaVersion").is_none() && raw.get("mail_url").is_some() {
                     let mut cfg = AppConfig::default();
@@ -248,16 +327,17 @@ impl Store {
         let cfg = self.read();
         PublicConfig {
             needs_onboarding: cfg.cloud_mail.is_none() && cfg.temp_mail.is_none(),
-            cloud_mail: cfg.cloud_mail.map(|s| s.info),
-            temp_mail: cfg.temp_mail.map(|s| PublicTemp {
-                url: s.url,
-                label: s.label,
-                has_site_password: !s.site_password.is_empty(),
-                caps: s.caps,
-                mailboxes: s.mailboxes.into_iter().map(|b| b.info).collect(),
+            cloud_mail: cfg.cloud_mail.map(|c| c.info),
+            temp_mail: cfg.temp_mail.map(|t| PublicTemp {
+                url: t.url,
+                label: t.label,
+                has_site_password: !t.site_password.is_empty(),
+                caps: t.caps,
+                mailboxes: t.mailboxes.into_iter().map(|b| b.info).collect(),
             }),
             prefs: cfg.prefs,
             config_path: self.path.display().to_string(),
+            secrets_protected: dpapi::is_supported(),
         }
     }
 }

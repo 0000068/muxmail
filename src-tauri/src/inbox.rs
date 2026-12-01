@@ -29,9 +29,14 @@ pub struct Inbox {
 pub(crate) async fn temp_pages(
     http: &Http,
     site: &Temp,
+    only_address: Option<&str>,
 ) -> (Vec<UnifiedMail>, Vec<(String, String)>, Vec<ServiceError>) {
     let (mut mails, mut invalid, mut errors) = (Vec::new(), Vec::new(), Vec::new());
-    let mut boxes: Vec<_> = site.mailboxes.iter().filter(|b| !b.info.invalid).collect();
+    let mut boxes: Vec<_> = site
+        .mailboxes
+        .iter()
+        .filter(|b| !b.info.invalid && only_address.map_or(true, |a| a == b.info.address))
+        .collect();
     boxes.sort_by_key(|b| std::cmp::Reverse(b.info.created_at));
     // Bound simultaneous requests without silently omitting older mailboxes.
     for batch in boxes.chunks(4) {
@@ -75,6 +80,13 @@ pub(crate) async fn temp_pages(
     (mails, invalid, errors)
 }
 
+pub struct FetchResult {
+    pub inbox: Inbox,
+    pub cloud_fetched: bool,
+    pub temp_fetched: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn fetch(
     store: &Store,
     http: &Http,
@@ -82,34 +94,56 @@ pub async fn fetch(
     kind: u8,
     cursor: i64,
     search: String,
-) -> Result<Inbox, String> {
+    scope: Option<&str>,
+    temp_address: Option<&str>,
+) -> Result<FetchResult, String> {
     if kind > 1 || cursor < 0 || id.is_some_and(|n| n < 0) {
         return Err("无效的邮件筛选条件".into());
     }
+    let scope_norm = scope.unwrap_or("all").trim();
+    if !matches!(scope_norm, "all" | "cloud" | "temp") {
+        return Err("无效的刷新范围".into());
+    }
     let cfg = store.read();
-    let (cloud, temp) = tokio::join!(
+    let want_cloud = scope_norm != "temp" && cfg.cloud_mail.is_some();
+    // Never waste temp mailbox requests when viewing Sent folder or paging cloud history.
+    let want_temp = scope_norm != "cloud"
+        && kind == 0
+        && cursor == 0
+        && cfg.temp_mail.is_some();
+
+    let (cloud_res, temp) = tokio::join!(
         async {
-            if let Some(c) = &cfg.cloud_mail {
-                Some(cloud_mail::page(http, c, id, kind, cursor, search.trim()).await)
+            if want_cloud {
+                if let Some(c) = &cfg.cloud_mail {
+                    Some(cloud_mail::page(http, c, id, kind, cursor, search.trim()).await)
+                } else {
+                    None
+                }
             } else {
                 None
             }
         },
         async {
-            if let Some(t) = &cfg.temp_mail {
-                temp_pages(http, t).await
+            if want_temp {
+                if let Some(t) = &cfg.temp_mail {
+                    Some(temp_pages(http, t, temp_address).await)
+                } else {
+                    None
+                }
             } else {
-                Default::default()
+                None
             }
         }
     );
-    let (mails, invalid, errors) = temp;
+
+    let (mails, invalid, errors) = temp.unwrap_or_default();
     let mut out = Inbox {
         mails,
         errors,
         ..Default::default()
     };
-    match cloud {
+    match cloud_res {
         Some(Ok(p)) => {
             out.cloud_accounts = p.accounts;
             out.mails.extend(p.mails);
@@ -156,5 +190,9 @@ pub async fn fetch(
     }
     out.mails
         .sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
-    Ok(out)
+    Ok(FetchResult {
+        inbox: out,
+        cloud_fetched: want_cloud,
+        temp_fetched: want_temp,
+    })
 }

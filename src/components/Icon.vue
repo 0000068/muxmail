@@ -50,7 +50,9 @@ export type IconName =
   | "sort-asc"
   | "star"
   | "star-filled"
-  | "smile";
+  | "smile"
+  | "more"
+  | "arrow-down";
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
@@ -259,6 +261,14 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
       <path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8" />
       <circle cx="9" cy="9.5" r="0.9" fill="currentColor" stroke="none" />
       <circle cx="15" cy="9.5" r="0.9" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'more'">
+      <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'arrow-down'">
+      <path d="M12 5v14m0 0-5.5-5.5M12 19l5.5-5.5" />
     </template>
   </svg>
 </template>

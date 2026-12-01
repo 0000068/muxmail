@@ -42,10 +42,10 @@
   --salt-highlight-ring: rgba(51, 96, 158, 0.16);
   --salt-selected: #edf2f8;
 
-  /* Typography */
+  /* Typography (WCAG AA >= 4.5:1 verified across surfaces) */
   --salt-text: #161b22;
-  --salt-sub-text: #59636e;
-  --salt-tertiary-text: #8b949e;
+  --salt-sub-text: #505a65;
+  --salt-tertiary-text: #5b6572;
 
   /* Quiet Architectural Hairlines */
   --salt-stroke: rgba(15, 23, 42, 0.085);
@@ -154,10 +154,10 @@
   --salt-highlight-ring: rgba(148, 183, 237, 0.22);
   --salt-selected: #2f3540;
 
-  /* Typography */
+  /* Typography (WCAG AA >= 4.5:1 verified across dark surfaces) */
   --salt-text: #edf0f5;
-  --salt-sub-text: rgba(237, 240, 245, 0.7);
-  --salt-tertiary-text: rgba(237, 240, 245, 0.46);
+  --salt-sub-text: #c2cad4;
+  --salt-tertiary-text: #9ea8b6;
 
   /* Quiet Hairlines */
   --salt-stroke: rgba(255, 255, 255, 0.085);

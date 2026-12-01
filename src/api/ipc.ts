@@ -47,8 +47,8 @@ export const api = {
     }),
   importBox: (jwt: string) =>
     invoke<TempMailbox>("import_temp_mailbox", { jwt }),
-  destroy: (address: string) =>
-    invoke<void>("delete_temp_mailbox", { address }),
+  destroy: (address: string, localOnly = false) =>
+    invoke<void>("delete_temp_mailbox", { address, localOnly }),
   copyJwt: (address: string) =>
     invoke<void>("copy_temp_mailbox_jwt", { address }),
   read: (source: Source, mailId: number, tempAddress: string | null) =>
@@ -62,6 +62,7 @@ export const api = {
   download: (key: string, filename: string) =>
     invoke<string>("download_cloud_attachment", { key, filename }),
   open: (url: string) => invoke<void>("open_external_url", { url }),
-  copy: (text: string) => invoke<void>("copy_text", { text }),
+  copy: (text: string, secret = false) =>
+    invoke<void>("copy_text", { text, secret }),
   hide: () => invoke<void>("hide_to_tray"),
 };

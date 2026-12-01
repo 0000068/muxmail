@@ -30,6 +30,7 @@ import {
   refresh,
   remove,
   searchHistory,
+  selectMail,
   toggleBatchMode,
   toggleCheckAllVisible,
   toggleCheckMail,
@@ -47,13 +48,15 @@ const listRef = ref<HTMLElement>();
 const copiedCodeKey = ref("");
 const copiedTempHeader = ref(false);
 const ctxMail = ref<{ mail: UnifiedMail; x: number; y: number } | null>(null);
+const tempHeadMenu = ref<{ x: number; y: number } | null>(null);
 let codeTimer: ReturnType<typeof setTimeout> | undefined;
 let hdrTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function copyRowCode(m: UnifiedMail) {
   const c = codeOf(m);
   if (!c) return;
-  await copy(c);
+  const ok = await copy(c, true);
+  if (!ok) return;
   copiedCodeKey.value = keyOf(m);
   clearTimeout(codeTimer);
   codeTimer = setTimeout(() => {
@@ -63,7 +66,8 @@ async function copyRowCode(m: UnifiedMail) {
 
 async function copyCurrentTemp() {
   if (!s.address) return;
-  await copy(s.address);
+  const ok = await copy(s.address);
+  if (!ok) return;
   copiedTempHeader.value = true;
   clearTimeout(hdrTimer);
   hdrTimer = setTimeout(() => {
@@ -71,12 +75,69 @@ async function copyCurrentTemp() {
   }, 1500);
 }
 
+function openTempHeaderMore(e: MouseEvent) {
+  ctxMail.value = null;
+  if (tempHeadMenu.value) {
+    tempHeadMenu.value = null;
+    return;
+  }
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  tempHeadMenu.value = {
+    x: Math.max(8, Math.min(rect.right - 188, window.innerWidth - 208)),
+    y: Math.min(rect.bottom + 6, window.innerHeight - 170),
+  };
+}
+
+function clockHm(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const lastSyncText = computed(() => {
   if (!s.lastSyncedAt) return "同步刷新邮件 (Ctrl+R)";
-  const d = new Date(s.lastSyncedAt);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `上次同步 ${hh}:${mm} · 点击刷新 (Ctrl+R)`;
+  return `上次同步 ${clockHm(s.lastSyncedAt)} · 点击刷新 (Ctrl+R)`;
+});
+
+const sourceHealthBanners = computed(() => {
+  if (!s.initialSyncDone) return [];
+  const items: {
+    key: string;
+    source: "cloud" | "temp";
+    text: string;
+    authExpired?: boolean;
+  }[] = [];
+  const hasCloudErrRow = s.errors.some((e) => e.source === "cloud");
+  const hasTempErrRow = s.errors.some((e) => e.source === "temp");
+
+  if (
+    s.cfg.cloudMail &&
+    s.syncStatus.cloudLastError &&
+    !hasCloudErrRow &&
+    s.filter !== "temp"
+  ) {
+    const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+    items.push({
+      key: "cloud-sync-err",
+      source: "cloud",
+      authExpired: s.syncStatus.cloudMode === "auth_expired",
+      text: `主力同步异常：${s.syncStatus.cloudLastError}${okAt ? ` · 上次成功于 ${okAt}` : ""}`,
+    });
+  }
+  if (
+    s.cfg.tempMail &&
+    s.syncStatus.tempLastError &&
+    !hasTempErrRow &&
+    s.filter !== "cloud"
+  ) {
+    const okAt = clockHm(s.syncStatus.tempLastOkMs);
+    items.push({
+      key: "temp-sync-err",
+      source: "temp",
+      text: `临时同步异常：${s.syncStatus.tempLastError}${okAt ? ` · 上次成功于 ${okAt}` : ""}`,
+    });
+  }
+  return items;
 });
 
 function hasRealSubject(m: UnifiedMail): boolean {
@@ -86,7 +147,16 @@ function hasRealSubject(m: UnifiedMail): boolean {
 
 function rowHeadline(m: UnifiedMail): string {
   if (hasRealSubject(m)) return m.subject.trim();
-  return preview(m) || "（无正文内容）";
+  return preview(m) || "（无主题）";
+}
+
+function rowSecondaryLine(m: UnifiedMail): string {
+  if (hasRealSubject(m)) {
+    return preview(m) || "（无正文预览）";
+  }
+  if (m.recipient && s.kind === 1) return `收件至 ${m.recipient}`;
+  if (m.senderAddress) return m.senderAddress;
+  return "（无主题邮件）";
 }
 
 const allVisibleChecked = computed(
@@ -124,18 +194,27 @@ function onRowClick(e: MouseEvent, m: UnifiedMail) {
     toggleCheckMail(k, e.shiftKey);
     return;
   }
-  s.selected = k;
+  selectMail(m);
 }
 
 function openMailContext(e: MouseEvent, mail: UnifiedMail) {
+  tempHeadMenu.value = null;
   const x = Math.min(e.clientX, window.innerWidth - 216);
-  const y = Math.min(e.clientY, window.innerHeight - 280);
+  const y = Math.min(e.clientY, window.innerHeight - 288);
+  ctxMail.value = { mail, x, y };
+}
+
+function openRowMore(e: MouseEvent, mail: UnifiedMail) {
+  tempHeadMenu.value = null;
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const x = Math.max(8, Math.min(rect.right - 196, window.innerWidth - 216));
+  const y = Math.min(rect.bottom + 4, window.innerHeight - 288);
   ctxMail.value = { mail, x, y };
 }
 
 function ctxReply(mail: UnifiedMail) {
   ctxMail.value = null;
-  s.selected = keyOf(mail);
+  selectMail(mail);
   void nextTick(() => emit("quickReply"));
 }
 
@@ -145,8 +224,12 @@ function ctxForward(mail: UnifiedMail) {
 }
 
 function onDocDown(e: MouseEvent) {
-  if (ctxMail.value && !(e.target as HTMLElement)?.closest?.(".ctx-menu")) {
+  const target = e.target as HTMLElement | null;
+  if (ctxMail.value && !target?.closest?.(".ctx-menu")) {
     ctxMail.value = null;
+  }
+  if (tempHeadMenu.value && !target?.closest?.(".ctx-menu")) {
+    tempHeadMenu.value = null;
   }
 }
 
@@ -221,20 +304,11 @@ async function finish() {
             <button
               type="button"
               class="icon-btn list-tool-btn"
-              title="复制凭证 (JWT)"
-              aria-label="复制凭证"
-              @click="copyJwt(s.address)"
+              title="更多操作（凭证 / 移除 / 销毁）"
+              aria-label="临时邮箱更多操作"
+              @click="openTempHeaderMore"
             >
-              <Icon name="key" :size="13" />
-            </button>
-            <button
-              type="button"
-              class="icon-btn list-tool-btn danger-hover"
-              title="销毁此临时邮箱"
-              aria-label="销毁此临时邮箱"
-              @click="destroy(s.address)"
-            >
-              <Icon name="trash" :size="13" />
+              <Icon name="more" :size="14" />
             </button>
           </template>
 
@@ -255,7 +329,11 @@ async function finish() {
             type="button"
             class="icon-btn list-tool-btn"
             :class="{ active: s.batchMode }"
-            :title="s.batchMode ? '退出批量管理 (Esc)' : '批量管理邮件（支持 Ctrl/Shift 多选）'"
+            :title="
+              s.batchMode
+                ? '退出批量管理 (Esc)'
+                : '批量管理邮件（支持 Ctrl/Shift 多选）'
+            "
             aria-label="批量管理"
             :aria-pressed="s.batchMode"
             @click="toggleBatchMode"
@@ -309,7 +387,11 @@ async function finish() {
           type="button"
           class="sort-toggle-btn"
           :class="{ active: s.sortAsc }"
-          :title="s.sortAsc ? '当前：最早优先（点击切最新优先）' : '当前：最新优先（点击切最早优先）'"
+          :title="
+            s.sortAsc
+              ? '当前：最早优先（点击切最新优先）'
+              : '当前：最新优先（点击切最早优先）'
+          "
           aria-label="切换排序顺序"
           @click="s.sortAsc = !s.sortAsc"
         >
@@ -378,10 +460,25 @@ async function finish() {
     >
       <div v-if="s.usingCache" class="cache-banner">
         <span class="row" style="gap: 6px">
-          <Icon name="cloud-off" :size="13" />
-          <span>离线缓存</span>
+          <Icon
+            :name="!s.initialSyncDone ? 'refresh' : 'cloud-off'"
+            :size="13"
+            :class="{ spin: !s.initialSyncDone }"
+          />
+          <span>
+            {{
+              !s.initialSyncDone
+                ? "正在连接邮局，先显示本地缓存"
+                : "网络异常，当前显示本地缓存"
+            }}
+          </span>
         </span>
-        <button type="button" :disabled="s.loading" @click="refresh()">
+        <button
+          v-if="s.initialSyncDone"
+          type="button"
+          :disabled="s.loading"
+          @click="refresh()"
+        >
           重试
         </button>
       </div>
@@ -395,8 +492,40 @@ async function finish() {
           {{ e.address || (e.source === "cloud" ? "主力邮局" : "临时邮箱") }} ·
           {{ e.message }}
         </span>
-        <button type="button" @click="openSettings('connections')">
+        <div class="row" style="gap: 4px; flex: none">
+          <button
+            type="button"
+            :disabled="s.loading"
+            @click="refresh(false, e.source)"
+          >
+            重试
+          </button>
+          <button type="button" @click="openSettings('connections')">
+            设置
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-for="item in sourceHealthBanners"
+        :key="item.key"
+        class="err-banner"
+      >
+        <span>{{ item.text }}</span>
+        <button
+          v-if="item.authExpired"
+          type="button"
+          @click="openSettings('connections')"
+        >
           去重连
+        </button>
+        <button
+          v-else
+          type="button"
+          :disabled="s.loading"
+          @click="refresh(false, item.source)"
+        >
+          重试
         </button>
       </div>
 
@@ -426,14 +555,15 @@ async function finish() {
             selected: !s.batchMode && s.selected === keyOf(m),
             checked: s.batchMode && s.checkedKeys.includes(keyOf(m)),
             unread: m.unread,
+            'has-otp': Boolean(codeOf(m)),
           }"
           @click="onRowClick($event, m)"
           @contextmenu.prevent="openMailContext($event, m)"
           @keydown.enter.prevent="
-            s.batchMode ? toggleCheckMail(keyOf(m)) : (s.selected = keyOf(m))
+            s.batchMode ? toggleCheckMail(keyOf(m)) : selectMail(m)
           "
           @keydown.space.prevent="
-            s.batchMode ? toggleCheckMail(keyOf(m)) : (s.selected = keyOf(m))
+            s.batchMode ? toggleCheckMail(keyOf(m)) : selectMail(m)
           "
         >
           <span v-if="s.batchMode" class="batch-check-slot" aria-hidden="true">
@@ -450,29 +580,21 @@ async function finish() {
           </span>
           <span
             v-else
-            class="avatar"
+            class="avatar avatar-list"
             :style="avatarStyle(sender(m), m.source === 'temp')"
           >
             {{ senderInitial(m) }}
             <span v-if="m.source === 'temp'" class="avatar-badge">
-              <Icon name="bolt" :size="10" />
+              <Icon name="bolt" :size="9" />
             </span>
           </span>
 
           <span class="mail-lines">
             <span class="mail-top">
-              <span class="mail-sender-wrap">
-                <span class="mail-sender">{{ sender(m) }}</span>
-                <span
-                  v-if="!hasRealSubject(m)"
-                  class="source-chip subtle"
-                  :class="{ temp: m.source === 'temp' }"
-                >
-                  {{ sourceLabel(m, s.kind === 1) }}
-                </span>
-              </span>
+              <span class="mail-sender">{{ sender(m) }}</span>
               <time class="mail-time tabular">{{ timeOf(m) }}</time>
             </span>
+
             <span class="mail-mid">
               <span
                 class="mail-subject"
@@ -486,7 +608,7 @@ async function finish() {
                   type="button"
                   class="otp-chip-inline mono"
                   :class="{ copied: copiedCodeKey === keyOf(m) }"
-                  title="点击一键复制验证码"
+                  title="点击安全复制验证码"
                   @click.stop="copyRowCode(m)"
                 >
                   <Icon
@@ -506,20 +628,24 @@ async function finish() {
                 <i v-if="m.unread" class="unread-dot" />
               </span>
             </span>
-            <span v-if="hasRealSubject(m)" class="mail-bot">
+
+            <span class="mail-bot">
               <span
                 class="source-chip"
                 :class="{ temp: m.source === 'temp' }"
               >
                 {{ sourceLabel(m, s.kind === 1) }}
               </span>
-              <span class="mail-preview">{{
-                preview(m) || "（无正文预览）"
-              }}</span>
+              <span class="mail-preview">{{ rowSecondaryLine(m) }}</span>
             </span>
           </span>
 
-          <span v-if="!s.batchMode" class="row-quick-actions" @click.stop>
+          <!-- Non-OTP rows get full inline quick actions on top-right; OTP rows get a compact top-right '...' button so the line-2 OTP chip NEVER moves or hides! -->
+          <span
+            v-if="!s.batchMode && !codeOf(m)"
+            class="row-quick-actions"
+            @click.stop
+          >
             <button
               type="button"
               class="quick-icon-btn"
@@ -528,7 +654,10 @@ async function finish() {
               :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
               @click="toggleStar(m)"
             >
-              <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="13" />
+              <Icon
+                :name="isStarred(m) ? 'star-filled' : 'star'"
+                :size="13"
+              />
             </button>
             <button
               v-if="m.unread"
@@ -548,6 +677,22 @@ async function finish() {
               @click="remove(m)"
             >
               <Icon name="trash" :size="13" />
+            </button>
+          </span>
+
+          <span
+            v-else-if="!s.batchMode && codeOf(m)"
+            class="row-otp-more"
+            @click.stop
+          >
+            <button
+              type="button"
+              class="quick-icon-btn"
+              title="更多操作（收藏 / 已读 / 删除）"
+              aria-label="更多操作"
+              @click="openRowMore($event, m)"
+            >
+              <Icon name="more" :size="13" />
             </button>
           </span>
         </div>
@@ -594,6 +739,52 @@ async function finish() {
     <Teleport to="body">
       <Transition name="pop">
         <div
+          v-if="tempHeadMenu && s.address"
+          class="ctx-menu"
+          :style="{ left: tempHeadMenu.x + 'px', top: tempHeadMenu.y + 'px' }"
+          role="menu"
+        >
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="
+              copyJwt(s.address);
+              tempHeadMenu = null;
+            "
+          >
+            <Icon name="key" :size="14" />
+            <span>安全复制凭证 (JWT)</span>
+          </button>
+          <span class="menu-sep" />
+          <button
+            type="button"
+            class="pop-menu-item"
+            @click="
+              destroy(s.address, true);
+              tempHeadMenu = null;
+            "
+          >
+            <Icon name="close" :size="14" />
+            <span>仅从本机移除</span>
+          </button>
+          <button
+            type="button"
+            class="pop-menu-item danger"
+            @click="
+              destroy(s.address, false);
+              tempHeadMenu = null;
+            "
+          >
+            <Icon name="trash" :size="14" />
+            <span>销毁此临时邮箱</span>
+          </button>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <Transition name="pop">
+        <div
           v-if="ctxMail"
           class="ctx-menu"
           :style="{ left: ctxMail.x + 'px', top: ctxMail.y + 'px' }"
@@ -609,7 +800,7 @@ async function finish() {
             "
           >
             <Icon name="key" :size="14" />
-            <span>复制验证码 {{ codeOf(ctxMail.mail) }}</span>
+            <span>安全复制验证码 {{ codeOf(ctxMail.mail) }}</span>
           </button>
           <button
             v-if="ctxMail.mail.source === 'cloud'"

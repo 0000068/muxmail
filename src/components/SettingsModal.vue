@@ -85,13 +85,26 @@ const activePollIdx = computed(() => {
   return idx >= 0 ? idx : 1;
 });
 
+function clockHm(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const cloudSyncLabel = computed(() => {
   if (!s.cfg.cloudMail) return { text: "主力未连接", cls: "muted" };
+  const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+  if (s.syncStatus.cloudLastError) {
+    return {
+      text: `主力异常：${s.syncStatus.cloudLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+      cls: "error",
+    };
+  }
   switch (s.syncStatus.cloudMode) {
     case "ws":
-      return { text: "主力 WSS 实时推送", cls: "good" };
+      return { text: `主力 WSS 实时推送${okAt ? `（${okAt}）` : ""}`, cls: "good" };
     case "poll":
-      return { text: "主力 20s 增量轮询", cls: "" };
+      return { text: `主力 20s 增量轮询${okAt ? `（${okAt}）` : ""}`, cls: "" };
     case "auth_expired":
       return { text: "主力凭证已过期", cls: "error" };
     case "connecting":
@@ -102,14 +115,24 @@ const cloudSyncLabel = computed(() => {
 });
 
 const tempSyncLabel = computed(() => {
-  if (!s.cfg.tempMail) return "临时未连接";
+  if (!s.cfg.tempMail) return { text: "临时未连接", cls: "muted" };
+  const okAt = clockHm(s.syncStatus.tempLastOkMs);
+  if (s.syncStatus.tempLastError) {
+    return {
+      text: `临时异常：${s.syncStatus.tempLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+      cls: "error",
+    };
+  }
   if (s.cfg.tempPollSeconds === 0 || s.syncStatus.tempMode === "disabled") {
-    return "临时仅手动刷新";
+    return { text: `临时仅手动刷新${okAt ? `（${okAt}）` : ""}`, cls: "" };
   }
   if (s.syncStatus.tempMode === "polling") {
-    return `临时 ${s.cfg.tempPollSeconds}s 后台轮询`;
+    return {
+      text: `临时 ${s.cfg.tempPollSeconds}s 后台轮询${okAt ? `（${okAt}）` : ""}`,
+      cls: "good",
+    };
   }
-  return "临时待机（无活跃邮箱）";
+  return { text: "临时待机（无活跃邮箱）", cls: "muted" };
 });
 
 const updatePercent = computed(() => {
@@ -331,7 +354,10 @@ function clear() {
                       <span :class="cloudSyncLabel.cls">{{
                         cloudSyncLabel.text
                       }}</span>
-                      <span> · {{ tempSyncLabel }}</span>
+                      <span> · </span>
+                      <span :class="tempSyncLabel.cls">{{
+                        tempSyncLabel.text
+                      }}</span>
                     </small>
                   </div>
                   <span
@@ -364,6 +390,23 @@ function clear() {
                     :model-value="s.cfg.dnd"
                     label="勿扰模式"
                     @update:model-value="(v) => action(() => toggleDnd(v))"
+                  />
+                </div>
+
+                <div class="salt-group-item">
+                  <div class="salt-group-item-copy">
+                    <strong>在桌面通知中显示邮件详情</strong>
+                    <small>
+                      默认关闭（仅提示来源与数量），避免锁屏或录屏时泄露发件人、主题与验证码
+                    </small>
+                  </div>
+                  <SaltSwitch
+                    :model-value="s.cfg.showNotificationDetails"
+                    label="在桌面通知中显示邮件详情"
+                    @update:model-value="
+                      (v) =>
+                        action(() => prefs({ showNotificationDetails: v }))
+                    "
                   />
                 </div>
 
@@ -598,7 +641,17 @@ function clear() {
                       </div>
 
                       <small class="update-desc">
-                        SHA-256 校验后自动无损原地升级并重启（保留全部配置、账号与缓存）
+                        <template v-if="s.updateInfo.signatureVerified">
+                          已通过发布者 Ed25519 签名与 SHA-256 双重校验，点击后自动无损原地升级并重启
+                        </template>
+                        <template
+                          v-else-if="s.updateInfo.publisherKeyEmbedded"
+                        >
+                          当前 Release 缺少有效的发布者独立签名，已拦截自动安装，请前往发布页人工核验
+                        </template>
+                        <template v-else>
+                          SHA-256 完整性校验后自动无损原地升级并重启（当前构建未内置独立发布者公钥）
+                        </template>
                       </small>
 
                       <div v-if="s.updateProgress" class="update-progress-wrap">
@@ -690,7 +743,7 @@ function clear() {
                     <small>
                       {{
                         s.cacheCount
-                          ? `已缓存 ${s.cacheCount} 封邮件（${formatBytes(s.cacheBytes)}），启动秒开且断网可读`
+                          ? `已缓存 ${s.cacheCount} 封邮件（${formatBytes(s.cacheBytes)}），按实例与身份隔离存储`
                           : "暂无缓存，拉取收件箱后自动建立（上限 200 封）"
                       }}
                     </small>
@@ -703,6 +756,21 @@ function clear() {
                     清除缓存
                   </button>
                 </div>
+                <div class="salt-group-item">
+                  <div class="salt-group-item-copy">
+                    <strong>临时邮箱仅本次会话缓存</strong>
+                    <small>
+                      开启后临时邮箱邮件与验证码仅保留在内存中，退出后不落盘保存
+                    </small>
+                  </div>
+                  <SaltSwitch
+                    :model-value="s.cfg.tempSessionOnlyCache"
+                    label="临时邮箱仅本次会话缓存"
+                    @update:model-value="
+                      (v) => action(() => prefs({ tempSessionOnlyCache: v }))
+                    "
+                  />
+                </div>
                 <div
                   class="salt-group-item"
                   style="flex-direction: column; align-items: stretch; gap: 8px"
@@ -710,7 +778,11 @@ function clear() {
                   <div class="salt-group-item-copy">
                     <strong>本地配置文件</strong>
                     <small>
-                      所有配置与凭证仅保存在本机（未加密明文 JSON，请妥善保护系统账户），零遥测。
+                      {{
+                        s.cfg.secretsProtected
+                          ? "敏感凭证（主力令牌、临时站点密码、邮箱 JWT）已通过 Windows DPAPI 当前用户加密保护，普通偏好以 JSON 存储在本地，零遥测。"
+                          : "所有配置与凭证仅保存在本机（当前环境未启用 Windows DPAPI 加密，请妥善保护系统账户），零遥测。"
+                      }}
                     </small>
                   </div>
                   <code class="path-box">

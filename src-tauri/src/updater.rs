@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use minisign_verify::{PublicKey, Signature};
 use reqwest::{redirect, Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -25,6 +26,14 @@ const ALLOWED_HOSTS: &[&str] = &[
     "release-assets.githubusercontent.com",
 ];
 
+// Independent publisher Ed25519/Minisign public key injected at CI build time.
+// When present, SHA256SUMS.txt MUST carry a valid publisher signature before install.
+fn embedded_publisher_pubkey() -> Option<&'static str> {
+    option_env!("MUXMAIL_UPDATE_PUBKEY")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
@@ -38,6 +47,8 @@ pub struct UpdateInfo {
     pub installer_name: Option<String>,
     pub installer_size: u64,
     pub verified_download_ready: bool,
+    pub publisher_key_embedded: bool,
+    pub signature_verified: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -153,6 +164,57 @@ fn parse_sha256_for(sums_text: &str, filename: &str) -> Option<String> {
     None
 }
 
+fn parse_pubkey(raw: &str) -> Option<PublicKey> {
+    let trimmed = raw.trim();
+    if let Ok(pk) = PublicKey::from_base64(trimmed) {
+        return Some(pk);
+    }
+    if let Some(line) = trimmed
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("untrusted comment:"))
+    {
+        if let Ok(pk) = PublicKey::from_base64(line) {
+            return Some(pk);
+        }
+    }
+    if let Ok(decoded) = crate::dpapi::decode_b64_utf8(trimmed) {
+        if let Some(line) = decoded
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("untrusted comment:"))
+        {
+            if let Ok(pk) = PublicKey::from_base64(line) {
+                return Some(pk);
+            }
+        }
+    }
+    None
+}
+
+fn parse_signature(raw: &str) -> Option<Signature> {
+    let trimmed = raw.trim();
+    if let Ok(sig) = Signature::decode(trimmed) {
+        return Some(sig);
+    }
+    if let Ok(decoded) = crate::dpapi::decode_b64_utf8(trimmed) {
+        if let Ok(sig) = Signature::decode(decoded.trim()) {
+            return Some(sig);
+        }
+    }
+    None
+}
+
+fn verify_publisher_sig(pubkey_b64: &str, sums_bytes: &[u8], sig_text: &str) -> bool {
+    let Some(pk) = parse_pubkey(pubkey_b64) else {
+        return false;
+    };
+    let Some(sig) = parse_signature(sig_text) else {
+        return false;
+    };
+    pk.verify(sums_bytes, &sig, true).is_ok()
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -165,6 +227,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 
 async fn resolve_latest() -> Result<ResolvedRelease, String> {
     let current = env!("CARGO_PKG_VERSION").to_owned();
+    let pubkey = embedded_publisher_pubkey();
     let client = build_client(20)?;
     let res = client
         .get(REPO_API_LATEST)
@@ -186,6 +249,8 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
                 installer_name: None,
                 installer_size: 0,
                 verified_download_ready: false,
+                publisher_key_embedded: pubkey.is_some(),
+                signature_verified: false,
             },
             installer_url: None,
             expected_sha256: None,
@@ -223,18 +288,42 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
             && is_trusted_release_asset(&a.browser_download_url)
     });
 
+    let sig_asset = release.assets.iter().find(|a| {
+        (a.name.eq_ignore_ascii_case("SHA256SUMS.txt.sig")
+            || a.name.eq_ignore_ascii_case("SHA256SUMS.txt.minisig"))
+            && is_trusted_release_asset(&a.browser_download_url)
+    });
+
     let mut expected_sha256 = None;
+    let mut signature_verified = false;
     if has_update {
         if let (Some(inst), Some(sums)) = (installer, sums_asset) {
             if let Ok(resp) = client.get(&sums.browser_download_url).send().await {
                 if resp.status().is_success() {
-                    if let Ok(text) = resp.text().await {
-                        expected_sha256 = parse_sha256_for(&text, &inst.name);
+                    if let Ok(sums_bytes) = resp.bytes().await {
+                        if let Ok(text) = std::str::from_utf8(&sums_bytes) {
+                            expected_sha256 = parse_sha256_for(text, &inst.name);
+                        }
+                        if let (Some(pk), Some(sig_a)) = (pubkey, sig_asset) {
+                            if let Ok(sresp) = client.get(&sig_a.browser_download_url).send().await
+                            {
+                                if sresp.status().is_success() {
+                                    if let Ok(sig_text) = sresp.text().await {
+                                        signature_verified =
+                                            verify_publisher_sig(pk, &sums_bytes, &sig_text);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    let sig_gate_ok = pubkey.is_none() || signature_verified;
+    let verified_download_ready =
+        installer.is_some() && expected_sha256.is_some() && sig_gate_ok;
 
     let release_url = if release.html_url.starts_with("https://github.com/0000068/muxmail/") {
         release.html_url
@@ -261,7 +350,9 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
             release_url,
             installer_name: installer.map(|a| a.name.clone()),
             installer_size: installer.map(|a| a.size).unwrap_or(0),
-            verified_download_ready: installer.is_some() && expected_sha256.is_some(),
+            verified_download_ready,
+            publisher_key_embedded: pubkey.is_some(),
+            signature_verified,
         },
         installer_url: installer.map(|a| a.browser_download_url.clone()),
         expected_sha256,
@@ -272,7 +363,13 @@ pub async fn check() -> Result<UpdateInfo, String> {
     resolve_latest().await.map(|r| r.info)
 }
 
-fn emit_progress(app: &AppHandle, stage: &str, downloaded: u64, total: u64, message: impl Into<String>) {
+fn emit_progress(
+    app: &AppHandle,
+    stage: &str,
+    downloaded: u64,
+    total: u64,
+    message: impl Into<String>,
+) {
     let _ = app.emit(
         "update:progress",
         UpdateProgress {
@@ -290,6 +387,11 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
     if !resolved.info.has_update {
         return Err("当前已是最新版本".into());
     }
+    if resolved.info.publisher_key_embedded && !resolved.info.signature_verified {
+        return Err(
+            "独立发布者签名验证未通过或缺少签名文件，已拒绝启动安装程序，请前往 GitHub Release 手动核验".into(),
+        );
+    }
     let Some(url) = resolved.installer_url else {
         return Err("该版本未提供 Windows 安装程序，请前往 Release 页面手动下载".into());
     };
@@ -297,7 +399,10 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err("未找到有效安装文件名".into());
     };
     let Some(expected_hash) = resolved.expected_sha256 else {
-        return Err("该版本缺少 SHA256SUMS.txt 校验文件，为确保安全请前往 GitHub Release 页面手动下载".into());
+        return Err(
+            "该版本缺少 SHA256SUMS.txt 校验文件，为确保安全请前往 GitHub Release 页面手动下载"
+                .into(),
+        );
     };
 
     if filename.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
@@ -348,7 +453,8 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
                 emit_progress(app, "downloading", downloaded, total, "正在下载安装包…");
             }
         }
-        file.sync_all().map_err(|e| format!("刷新安装包失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("刷新安装包失败：{e}"))?;
         Ok(())
     }
     .await;
@@ -360,7 +466,17 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err(err);
     }
 
-    emit_progress(app, "verifying", downloaded, total, "正在校验 SHA-256 完整性…");
+    emit_progress(
+        app,
+        "verifying",
+        downloaded,
+        total,
+        if resolved.info.signature_verified {
+            "发布者签名已验证，正在校验 SHA-256…"
+        } else {
+            "正在校验 SHA-256 完整性…"
+        },
+    );
     let actual_hash = hex_encode(&hasher.finalize());
     if actual_hash != expected_hash {
         let _ = fs::remove_file(&dest);
@@ -369,11 +485,15 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err(msg.into());
     }
 
-    emit_progress(app, "launching", downloaded, total, "校验通过，正在无损更新并自动重启…");
+    emit_progress(
+        app,
+        "launching",
+        downloaded,
+        total,
+        "校验通过，正在无损更新并自动重启…",
+    );
     let _ = app.save_window_state(geometry_flags());
     Command::new(&dest)
-        // Passive in-place NSIS update: skip uninstall (preserves AppData/config/cache/autostart)
-        // and automatically relaunch MuxMail after replacing binaries.
         .args(["/P", "/UPDATE", "/R"])
         .spawn()
         .map_err(|e| format!("无法启动更新安装程序：{e}"))?;

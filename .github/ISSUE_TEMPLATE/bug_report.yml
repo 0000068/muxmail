@@ -1,0 +1,62 @@
+name: 问题反馈 / Bug Report
+description: 反馈 MuxMail 客户端异常、同步问题或界面显示问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⚠️ **隐私提醒**：提交前请务必脱敏！**切勿粘贴你的个人域名、真实邮箱地址、邮件正文、登录 Token、站点密码或临时邮箱 JWT 凭证**。
+
+  - type: input
+    id: version
+    attributes:
+      label: MuxMail 版本与系统环境
+      description: 可在左下角「设置 → 数据与更新」查看版本号
+      placeholder: "例如：v1.7.1 / Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题所属模块
+      options:
+        - 主力邮局 (cloud-mail)
+        - 临时邮箱 (cloudflare_temp_email)
+        - 写信 / 快捷回复
+        - 同步 / 桌面通知 / 离线缓存
+        - 界面布局 / 阅读器
+        - 应用内更新 / 安装包
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请简述在哪个操作步骤触发了问题
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: 错误提示或 HTTP 状态码（请脱敏）
+      description: 例如 HTTP 401 / 429 / 500 或客户端提示文案（不要包含你的域名或凭证）
+      placeholder: "例如：HTTP 401：凭证已过期 / 邮局请求超时"
+    validations:
+      required: false
+
+  - type: input
+    id: upstream
+    attributes:
+      label: 自建后端版本（选填）
+      placeholder: "例如：cloud-mail v3.6.0 / cloudflare_temp_email v1.15.0"
+    validations:
+      required: false

@@ -218,18 +218,15 @@ impl MailCache {
             return;
         }
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let cloud_same = cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner;
+        let temp_same =
+            allow_temp_cache && temp_owner.is_some() && guard.temp_owner.as_deref() == temp_owner;
         let mut map: HashMap<(Source, Option<String>, i64), UnifiedMail> = guard
             .mails
             .drain(..)
             .filter(|m| match m.source {
-                Source::Cloud => {
-                    cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner
-                }
-                Source::Temp => {
-                    allow_temp_cache
-                        && temp_owner.is_some()
-                        && guard.temp_owner.as_deref() == temp_owner
-                }
+                Source::Cloud => cloud_same,
+                Source::Temp => temp_same,
             })
             .map(|m| (mail_key(&m), m))
             .collect();

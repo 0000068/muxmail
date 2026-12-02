@@ -1,7 +1,15 @@
 import { computed, reactive, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { api } from "../api/ipc";
-import { codeOf, keyOf, preview, sender } from "../mail-format";
+import {
+  codeOf,
+  emailDomain,
+  isSendFailed,
+  keyOf,
+  preview,
+  sender,
+  sendStatusLabel,
+} from "../mail-format";
 import { extractSanitizedPlainText } from "../safe-mail";
 import type {
   Account,
@@ -21,7 +29,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.9.0";
+export const APP_VERSION = "1.10.0";
 
 const STARRED_STORAGE_KEY = "muxmail:starred:v3";
 const LEGACY_STARRED_V2_KEY = "muxmail:starred:v2";
@@ -973,7 +981,22 @@ export async function refreshSentHistory(
       return false;
     }
     const sent = res.mails.filter((m) => m.source === "cloud");
-    if (sent.length) mergePool("sent", sent);
+    if (sent.length) {
+      mergePool("sent", sent);
+      const sentMap = new Map(sent.map((m) => [keyOf(m), m]));
+      if (s.filter === "cloud" && s.kind === 1) {
+        const rows = new Map<string, UnifiedMail>();
+        for (const m of s.mails) rows.set(keyOf(m), sentMap.get(keyOf(m)) ?? m);
+        for (const m of sent) rows.set(keyOf(m), m);
+        s.mails = [...rows.values()].sort(
+          (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+        );
+      }
+      if (s.activeMail) {
+        const fresh = sentMap.get(keyOf(s.activeMail));
+        if (fresh) s.activeMail = fresh;
+      }
+    }
     return true;
   } catch (e) {
     if (throwOnError) throw e;
@@ -988,6 +1011,31 @@ export function extractEmailAddr(raw: string): string {
   if (angle) return angle[1].toLowerCase();
   const token = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.exec(s0);
   return token ? token[0].toLowerCase() : s0.toLowerCase();
+}
+
+/**
+ * Detects recipients that are local temp mailboxes sharing the exact same root domain
+ * as the Cloud Mail sender (e.g. `me@example.com` -> `abc@example.com`).
+ * `cloud-mail` routes same-domain sends internally and rejects addresses not in its own DB.
+ * Random subdomains (e.g. `abc@sub.example.com`) have a different domain and pass cleanly.
+ */
+export function findSameDomainTempConflicts(
+  senderEmail: string,
+  recipients: string[],
+): string[] {
+  const senderDom = emailDomain(senderEmail);
+  const tempBoxes = s.cfg.tempMail?.mailboxes ?? [];
+  if (!senderDom || !tempBoxes.length || !recipients.length) return [];
+  const tempSet = new Set(tempBoxes.map((b) => b.address.toLowerCase()));
+  const hits: string[] = [];
+  for (const raw of recipients) {
+    const addr = extractEmailAddr(raw);
+    if (!addr || !tempSet.has(addr)) continue;
+    if (emailDomain(addr) === senderDom && !hits.includes(addr)) {
+      hits.push(addr);
+    }
+  }
+  return hits;
 }
 
 export function isOutgoingMail(m: UnifiedMail): boolean {
@@ -1333,7 +1381,14 @@ export async function sendEmail(args: SendEmailArgs): Promise<SendResult> {
   s.uncertainSend = "";
   try {
     const sent = await api.sendCloudEmail(args);
-    notify(args.sendType === "reply" ? "邮局已受理回复" : "邮局已受理发信");
+    if (isSendFailed(sent)) {
+      notify(
+        `${sendStatusLabel(sent)}：${sent.sendError || "收件人不存在或被邮局退回"}`,
+        "error",
+      );
+    } else {
+      notify(args.sendType === "reply" ? "邮局已受理回复" : "邮局已受理发信");
+    }
     const acc = s.accounts.find((a) => a.accountId === args.accountId);
     const optimistic: UnifiedMail = {
       ...sent,

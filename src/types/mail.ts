@@ -79,6 +79,8 @@ export interface UnifiedMail {
   date: string;
   timestampMs: number;
   attachments: Attachment[];
+  sendStatus?: number | null;
+  sendError?: string;
 }
 export interface InboxQuery {
   cloudAccountId: number | null;

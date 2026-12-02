@@ -3,11 +3,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   avatarStyle,
   codeOf,
+  isSendDelayed,
+  isSendFailed,
   keyedRows,
   keyOf,
+  listPartyAvatarKey,
+  listPartyInitial,
+  listPartyName,
   preview,
   sender,
-  senderInitial,
+  sendStatusLabel,
   sourceLabel,
   timeOf,
 } from "../mail-format";
@@ -158,10 +163,11 @@ function rowSecondaryLine(m: UnifiedMail): string {
   if (hasRealSubject(m)) {
     return (
       preview(m) ||
+      (s.kind === 1 && isSendFailed(m) && m.sendError ? m.sendError : "") ||
       (m.attachments?.length ? `📎 ${m.attachments.length} 个附件` : "")
     );
   }
-  if (m.recipient && s.kind === 1) return `收件至 ${m.recipient}`;
+  if (s.kind === 1 && isSendFailed(m) && m.sendError) return m.sendError;
   if (m.attachments?.length) return `📎 ${m.attachments.length} 个附件`;
   return "";
 }
@@ -651,9 +657,14 @@ async function finish() {
           <span
             v-else
             class="avatar avatar-list"
-            :style="avatarStyle(sender(m), m.source === 'temp')"
+            :style="
+              avatarStyle(
+                listPartyAvatarKey(m, s.kind === 1),
+                m.source === 'temp',
+              )
+            "
           >
-            {{ senderInitial(m) }}
+            {{ listPartyInitial(m, s.kind === 1) }}
             <span v-if="m.source === 'temp'" class="avatar-badge">
               <Icon name="bolt" :size="9" />
             </span>
@@ -661,7 +672,12 @@ async function finish() {
 
           <span class="mail-lines">
             <span class="mail-top">
-              <span class="mail-sender">{{ sender(m) }}</span>
+              <span
+                class="mail-sender"
+                :title="listPartyName(m, s.kind === 1)"
+              >
+                {{ listPartyName(m, s.kind === 1) }}
+              </span>
               <time class="mail-time tabular">{{ timeOf(m) }}</time>
             </span>
 
@@ -673,6 +689,20 @@ async function finish() {
                 {{ rowHeadline(m) }}
               </span>
               <span class="mail-indicators">
+                <span
+                  v-if="s.kind === 1 && isSendFailed(m)"
+                  class="send-status-chip failed"
+                  :title="m.sendError || sendStatusLabel(m)"
+                >
+                  {{ sendStatusLabel(m) }}
+                </span>
+                <span
+                  v-else-if="s.kind === 1 && isSendDelayed(m)"
+                  class="send-status-chip delayed"
+                  :title="m.sendError || '投递延迟'"
+                >
+                  延迟
+                </span>
                 <button
                   v-if="codeOf(m)"
                   type="button"

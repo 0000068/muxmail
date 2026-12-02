@@ -25,7 +25,11 @@
   --salt-popup: #ffffff;
   --salt-popup-solid: #ffffff;
   --salt-popup-border: rgba(15, 23, 42, 0.09);
-  --salt-glass: rgba(255, 255, 255, 0.94);
+  --salt-modal-bg: #f6f8fc;
+  --salt-modal-card: #ffffff;
+  --salt-glass: rgba(255, 255, 255, 0.86);
+  --glass-bar-bg: rgba(255, 255, 255, 0.84);
+  --chat-fade-end: #e7edf6;
   --salt-scrim: rgba(15, 23, 42, 0.34);
 
   /* Primary: Luminous Signature Telegram/Apple Cobalt (WCAG AA >= 5.0:1 vs #fff) */
@@ -159,8 +163,12 @@
   --salt-popup: #262b36;
   --salt-popup-solid: #262b36;
   --salt-popup-border: rgba(255, 255, 255, 0.1);
-  --salt-glass: rgba(29, 33, 41, 0.94);
-  --salt-scrim: rgba(7, 9, 13, 0.6);
+  --salt-modal-bg: #1f242e;
+  --salt-modal-card: #282e3a;
+  --salt-glass: rgba(29, 33, 41, 0.86);
+  --glass-bar-bg: rgba(29, 33, 41, 0.82);
+  --chat-fade-end: #101319;
+  --salt-scrim: rgba(7, 9, 13, 0.62);
 
   /* Primary: Refined Sapphire Cobalt */
   --salt-primary-bg: linear-gradient(180deg, #3274dc 0%, #2661c2 100%);
@@ -255,4 +263,41 @@
   --salt-shadow-thumb:
     0 0 0 1px rgba(255, 255, 255, 0.09),
     0 1px 3px rgba(0, 0, 0, 0.26);
+}
+
+/* Apple HIG Accessibility: Reduce Transparency & Increase Contrast adaptations */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme="light"] {
+    --glass-bar-bg: #ffffff;
+    --salt-glass: #ffffff;
+    --chat-date-bg: #ffffff;
+    --chat-emoji-meta-bg: #1e293b;
+  }
+
+  [data-theme="dark"] {
+    --glass-bar-bg: #1d2129;
+    --salt-glass: #1d2129;
+    --chat-date-bg: #252b37;
+    --chat-emoji-meta-bg: #0f172a;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="light"] {
+    --salt-stroke: rgba(15, 23, 42, 0.22);
+    --salt-stroke-strong: rgba(15, 23, 42, 0.34);
+    --salt-divider: rgba(15, 23, 42, 0.18);
+    --salt-sub-text: #27303f;
+    --salt-tertiary-text: #374151;
+  }
+
+  [data-theme="dark"] {
+    --salt-stroke: rgba(255, 255, 255, 0.22);
+    --salt-stroke-strong: rgba(255, 255, 255, 0.34);
+    --salt-divider: rgba(255, 255, 255, 0.18);
+    --salt-sub-text: #dbe3ef;
+    --salt-tertiary-text: #b7c3d6;
+  }
 }

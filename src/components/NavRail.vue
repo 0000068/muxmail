@@ -156,7 +156,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
             <Icon
               :name="s.filter === 'starred' ? 'star-filled' : 'star'"
               :size="14"
-              :style="s.filter === 'starred' ? { color: 'var(--salt-star)' } : undefined"
+              :style="{ color: 'var(--salt-star)' }"
             />
             <span class="rail-label">收藏夹</span>
             <span v-if="starredCount > 0" class="rail-badge subtle">
@@ -327,7 +327,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
               :class="{ active: s.filter === 'temp' && !s.address }"
               @click="filter('temp')"
             >
-              <Icon name="bolt" :size="14" />
+              <Icon name="bolt" :size="14" :style="{ color: 'var(--salt-temp)' }" />
               <span class="rail-label">全部临时</span>
               <span v-if="unreadCounts.temp > 0" class="rail-badge subtle">
                 {{ unreadCounts.temp > 99 ? "99+" : unreadCounts.temp }}

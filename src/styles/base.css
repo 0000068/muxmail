@@ -388,7 +388,7 @@ fieldset {
   right: 0;
   min-width: 170px;
   max-height: 240px;
-  padding: 5px;
+  padding: 4px;
   border-radius: var(--salt-radius-card);
   border: 1px solid var(--salt-popup-border);
   background: var(--salt-popup-solid);
@@ -404,7 +404,7 @@ fieldset {
   width: 100%;
   padding: 7px 9px;
   justify-content: space-between;
-  border-radius: var(--salt-radius-btn);
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
   font-size: 12.5px;
@@ -1597,9 +1597,9 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 33px;
-  padding: 0 5px 0 10px;
-  border-radius: 9px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
   background: var(--salt-input);
   box-shadow: inset 0 0 0 1px transparent;
   overflow: hidden;
@@ -2406,14 +2406,16 @@ fieldset {
 }
 
 .empty-emblem {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
   border-radius: 16px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   display: grid;
   place-items: center;
   background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-card);
+  box-shadow:
+    0 8px 22px rgba(15, 23, 42, 0.06),
+    0 0 0 1px var(--salt-stroke);
   color: var(--salt-highlight-text);
 }
 
@@ -2666,12 +2668,15 @@ fieldset {
   flex: none;
   height: 58px;
   padding: 0 18px;
-  background: var(--pane-list);
+  background: var(--glass-bar-bg);
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
   border-bottom: 1px solid var(--salt-divider);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  z-index: 4;
 }
 
 .chat-header.compact {
@@ -2775,14 +2780,14 @@ fieldset {
   align-items: center;
   padding: 2px;
   margin-right: 6px;
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--salt-well);
 }
 
 .chat-mode-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 6px;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 7px;
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
@@ -3162,11 +3167,11 @@ fieldset {
   position: relative;
   width: fit-content;
   max-width: min(74%, 520px);
-  padding: 9px 13px;
+  padding: 9px 14px 10px;
   border-radius: 18px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   cursor: default;
   transition:
     box-shadow 0.16s ease,
@@ -3293,11 +3298,11 @@ fieldset {
 }
 
 .bubble-subject {
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--salt-text);
   line-height: 1.38;
-  padding-bottom: 5px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--salt-divider);
   user-select: text;
   overflow-wrap: anywhere;
@@ -3463,7 +3468,142 @@ fieldset {
 .bubble-meta.inline {
   position: absolute;
   right: 12px;
-  bottom: 8px;
+  bottom: 9px;
+}
+
+/* Delivery Status & Same-Domain Temp Guard Feedback (Apple HIG Feedback Pattern) */
+.send-status-chip {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--salt-radius-pill);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.send-status-chip.failed {
+  background: var(--salt-danger-soft);
+  color: var(--salt-danger);
+}
+
+.send-status-chip.delayed {
+  background: var(--salt-warning-soft);
+  color: var(--salt-warning);
+}
+
+.chat-bubble.out.send-failed {
+  box-shadow:
+    var(--chat-out-shadow),
+    0 0 0 1.5px rgba(208, 56, 48, 0.55);
+}
+
+.bubble-error-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.22);
+  color: #ffffff;
+  font-size: 11.5px;
+  line-height: 1.48;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.bubble-error-strip .icon {
+  margin-top: 2px;
+  color: #fecaca;
+}
+
+.bubble-fail-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6px;
+  border-radius: var(--salt-radius-pill);
+  background: #d03830;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.bubble-delay-tag {
+  padding: 1.5px 6px;
+  border-radius: var(--salt-radius-pill);
+  background: rgba(245, 158, 11, 0.25);
+  color: #fef3c7;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.doc-send-alert {
+  margin: 12px 22px 0;
+  padding: 10px 13px;
+  border-radius: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+}
+
+.doc-send-alert .icon {
+  margin-top: 2px;
+}
+
+.doc-send-alert.failed {
+  background: var(--salt-danger-soft);
+  color: var(--salt-danger);
+}
+
+.doc-send-alert.delayed {
+  background: var(--salt-warning-soft);
+  color: var(--salt-warning);
+}
+
+.doc-send-alert-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doc-send-alert-copy small {
+  color: var(--salt-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inline-warn-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--salt-warning-soft);
+  color: var(--salt-warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.inline-warn-banner .icon {
+  margin-top: 2px;
+}
+
+.tg-same-domain-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--salt-warning-soft);
+  border-bottom: 1px solid var(--salt-divider);
+  color: var(--salt-warning);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.tg-same-domain-warn .icon {
+  margin-top: 2px;
 }
 
 .bubble-unread-tag {
@@ -3537,7 +3677,8 @@ fieldset {
 
 .tg-composer-wrap {
   flex: none;
-  padding: 6px clamp(16px, 3.2vw, 32px) 16px;
+  padding: 10px clamp(16px, 3.2vw, 32px) 16px;
+  background: linear-gradient(180deg, transparent 0%, var(--chat-fade-end) 40%);
 }
 
 .tg-composer-dock {
@@ -4741,16 +4882,31 @@ fieldset {
   max-height: 100%;
   padding: 20px 22px;
   border-radius: var(--salt-radius-modal);
-  background: var(--salt-bg);
+  background: var(--salt-modal-bg);
   box-shadow: var(--salt-shadow-modal);
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
+.modal .salt-card,
+.modal .salt-group {
+  background: var(--salt-modal-card);
+}
+
 .modal.small {
   width: min(420px, 100%);
-  background: var(--pane-list);
+  background: var(--salt-modal-card);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .overlay,
+  .chat-header,
+  .chat-date-pill,
+  .chat-bubble.emoji-bubble .bubble-meta.emoji-meta {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 .modal-head {

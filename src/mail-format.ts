@@ -21,6 +21,55 @@ export const sender = (m: UnifiedMail) =>
 export const senderInitial = (m: UnifiedMail) =>
   Array.from(sender(m))[0]?.toUpperCase() || "?";
 
+export function listPartyName(m: UnifiedMail, isSentView: boolean): string {
+  if (!isSentView) return sender(m);
+  const rec = (m.recipient || "").trim();
+  if (!rec) return "未知收件人";
+  return rec;
+}
+
+export function listPartyAvatarKey(m: UnifiedMail, isSentView: boolean): string {
+  const name = listPartyName(m, isSentView);
+  if (!isSentView) return name;
+  const first = name.split(/[,;]+/)[0]?.trim() || name;
+  const at = first.indexOf("@");
+  return at > 0 ? first.slice(0, at) : first;
+}
+
+export function listPartyInitial(m: UnifiedMail, isSentView: boolean): string {
+  return Array.from(listPartyName(m, isSentView))[0]?.toUpperCase() || "?";
+}
+
+export function emailDomain(raw: string): string {
+  const m = raw.trim().match(/([a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))/);
+  return m ? m[2].toLowerCase() : "";
+}
+
+export function isSendFailed(m: UnifiedMail): boolean {
+  return m.sendStatus === 3 || m.sendStatus === 4 || m.sendStatus === 8;
+}
+
+export function isSendDelayed(m: UnifiedMail): boolean {
+  return m.sendStatus === 5;
+}
+
+export function sendStatusLabel(m: UnifiedMail): string {
+  switch (m.sendStatus) {
+    case 2:
+      return "已送达";
+    case 3:
+      return "已退信";
+    case 4:
+      return "被拒收";
+    case 5:
+      return "投递延迟";
+    case 8:
+      return "发送失败";
+    default:
+      return "邮局已受理";
+  }
+}
+
 export function sourceLabel(m: UnifiedMail, sent: boolean) {
   if (m.source === "temp") return "临时";
   const address = (sent ? m.senderAddress : m.recipient).trim();

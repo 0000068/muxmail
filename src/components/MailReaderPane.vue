@@ -20,6 +20,7 @@ import {
   destroy,
   extractEmailAddr,
   filter,
+  findSameDomainTempConflicts,
   forwardMail,
   isOutgoingMail,
   isStarred,
@@ -44,11 +45,14 @@ import {
   avatarStyle,
   codeOf,
   formatBytes,
+  isSendDelayed,
+  isSendFailed,
   keyedRows,
   keyOf,
   safeLink,
   sender,
   senderInitial,
+  sendStatusLabel,
   sourceLabel,
   timeOf,
 } from "../mail-format";
@@ -276,7 +280,8 @@ const renderBubbles = computed<RenderBubble[]>(() => {
     );
     const emojiOnly =
       !rich && !meaningfulSubj && !atts.length && isEmojiOnly(plainText);
-    const inlineMeta = !rich && !atts.length && !emojiOnly;
+    const failedOut = item.direction === "out" && isSendFailed(mail);
+    const inlineMeta = !rich && !atts.length && !emojiOnly && !failedOut;
 
     return {
       mail,
@@ -464,6 +469,24 @@ const replyContext = computed(() => {
     hasSubject,
     subjectDisplay: hasSubject ? rawSubj : "",
   };
+});
+
+function sendFailureHint(mail: UnifiedMail): string {
+  const base = (mail.sendError || "").trim() || "收件人不存在或被邮局退回";
+  const sameDom = findSameDomainTempConflicts(
+    mail.senderAddress,
+    mail.recipient ? mail.recipient.split(/[,;]+/) : [],
+  );
+  if (sameDom.length) {
+    return `${base} · 同根域名临时地址会被主力邮局判为站内互发，请改用「随机二级子域」临时邮箱。`;
+  }
+  return base;
+}
+
+const quickSameDomainTempHits = computed(() => {
+  const ctx = replyContext.value;
+  if (!ctx?.account || !ctx.to) return [];
+  return findSameDomainTempConflicts(ctx.account.email, [ctx.to]);
 });
 
 const quickText = computed({
@@ -906,6 +929,30 @@ onBeforeUnmount(() => {
               </dl>
             </header>
 
+            <div
+              v-if="isSendFailed(m)"
+              class="doc-send-alert failed"
+              role="status"
+            >
+              <Icon name="alert" :size="15" />
+              <div class="doc-send-alert-copy">
+                <strong>{{ sendStatusLabel(m) }}</strong>
+                <small>{{ sendFailureHint(m) }}</small>
+              </div>
+            </div>
+
+            <div
+              v-else-if="isSendDelayed(m)"
+              class="doc-send-alert delayed"
+              role="status"
+            >
+              <Icon name="alert" :size="15" />
+              <div class="doc-send-alert-copy">
+                <strong>投递延迟</strong>
+                <small>{{ m.sendError || "对方邮局暂未确认接收，邮局会自动重试。" }}</small>
+              </div>
+            </div>
+
             <div v-if="singleMailMeta.code" class="bubble-otp doc-otp">
               <div class="bubble-otp-left">
                 <Icon name="key" :size="14" class="otp-glyph" />
@@ -1064,6 +1111,7 @@ onBeforeUnmount(() => {
                       rich: b.rich,
                       'has-inline-meta': b.inlineMeta,
                       'emoji-bubble': b.emojiOnly,
+                      'send-failed': b.direction === 'out' && isSendFailed(b.mail),
                       'tail-in': b.direction === 'in' && b.isLastInGroup,
                       'tail-out': b.direction === 'out' && b.isLastInGroup,
                       selected: b.isSelected && renderBubbles.length > 1,
@@ -1205,6 +1253,14 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div
+                    v-if="b.direction === 'out' && isSendFailed(b.mail)"
+                    class="bubble-error-strip"
+                  >
+                    <Icon name="alert" :size="12" />
+                    <span>{{ sendFailureHint(b.mail) }}</span>
+                  </div>
+
+                  <div
                     class="bubble-meta"
                     :class="{
                       inline: b.inlineMeta,
@@ -1223,14 +1279,42 @@ onBeforeUnmount(() => {
                     >
                       未读
                     </span>
+                    <span
+                      v-if="b.direction === 'out' && isSendFailed(b.mail)"
+                      class="bubble-fail-tag"
+                      :title="sendFailureHint(b.mail)"
+                    >
+                      <Icon name="alert" :size="10.5" />
+                      <span>{{ sendStatusLabel(b.mail) }}</span>
+                    </span>
+                    <span
+                      v-else-if="b.direction === 'out' && isSendDelayed(b.mail)"
+                      class="bubble-delay-tag"
+                      title="投递延迟"
+                    >
+                      延迟
+                    </span>
                     <time class="tabular">{{ b.clock }}</time>
                     <span
-                      v-if="b.direction === 'out'"
+                      v-if="
+                        b.direction === 'out' &&
+                        !isSendFailed(b.mail) &&
+                        !isSendDelayed(b.mail)
+                      "
                       class="bubble-sent-tick"
-                      title="邮局已受理"
-                      aria-label="邮局已受理"
+                      :title="
+                        b.mail.sendStatus === 2 ? '对方邮局已送达' : '邮局已受理'
+                      "
+                      :aria-label="
+                        b.mail.sendStatus === 2 ? '对方邮局已送达' : '邮局已受理'
+                      "
                     >
-                      <Icon name="check" :size="11.5" />
+                      <Icon
+                        :name="
+                          b.mail.sendStatus === 2 ? 'check-double' : 'check'
+                        "
+                        :size="b.mail.sendStatus === 2 ? 12 : 11.5"
+                      />
                     </span>
                   </div>
                 </article>
@@ -1401,6 +1485,17 @@ onBeforeUnmount(() => {
                 <Icon name="expand" :size="12" />
                 <span>完整写信</span>
               </button>
+            </div>
+
+            <div
+              v-if="quickSameDomainTempHits.length"
+              class="tg-same-domain-warn"
+              role="status"
+            >
+              <Icon name="alert" :size="12.5" />
+              <span>
+                同根域名临时地址会被主力邮局判为站内互发而退信，测试收信请改用「随机二级子域」临时邮箱。
+              </span>
             </div>
 
             <div class="tg-composer-dock">

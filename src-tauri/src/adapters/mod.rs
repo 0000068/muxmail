@@ -39,6 +39,10 @@ pub struct UnifiedMail {
     pub timestamp_ms: i64,
     pub date: String,
     pub attachments: Vec<Attachment>,
+    #[serde(default)]
+    pub send_status: Option<i64>,
+    #[serde(default)]
+    pub send_error: String,
 }
 
 fn string(row: &Value, field: &str) -> String {

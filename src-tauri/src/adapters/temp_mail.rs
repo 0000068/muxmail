@@ -243,6 +243,8 @@ pub async fn page(http: &Http, url: &str, password: &str, b: &Mailbox) -> Result
                     key: None,
                 })
                 .collect(),
+            send_status: None,
+            send_error: String::new(),
         });
     }
     Ok(BoxPage::Mails(mails))

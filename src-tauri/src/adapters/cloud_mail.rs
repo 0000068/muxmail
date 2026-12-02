@@ -121,6 +121,23 @@ fn recipient(row: &Value) -> String {
         .join(", ")
 }
 
+fn parse_send_error(row: &Value) -> String {
+    let raw = row["message"].as_str().unwrap_or("").trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let extracted = serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|v| v["message"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| raw.to_owned());
+    let clean = extracted.trim();
+    if clean.chars().count() > 240 {
+        format!("{}…", clean.chars().take(240).collect::<String>())
+    } else {
+        clean.to_owned()
+    }
+}
+
 fn parse_mail_row(row: &Value) -> Result<UnifiedMail, String> {
     let (date, timestamp_ms) = timestamp(&string(row, "createTime"));
     Ok(UnifiedMail {
@@ -147,6 +164,8 @@ fn parse_mail_row(row: &Value) -> Result<UnifiedMail, String> {
                 mime_type: string(a, "mimeType"),
             })
             .collect(),
+        send_status: row["status"].as_i64(),
+        send_error: parse_send_error(row),
     })
 }
 
@@ -388,6 +407,8 @@ pub async fn send(http: &Http, c: &Cloud, input: SendInput) -> Result<UnifiedMai
         timestamp_ms: 0,
         date: String::new(),
         attachments: Vec::new(),
+        send_status: Some(1),
+        send_error: String::new(),
     }))
 }
 

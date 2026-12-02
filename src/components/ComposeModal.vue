@@ -4,6 +4,7 @@ import { formatBytes } from "../mail-format";
 import {
   extractEmailAddr,
   filter,
+  findSameDomainTempConflicts,
   minimizeCompose,
   notify,
   refreshSentHistory,
@@ -62,6 +63,16 @@ const selectedAccount = computed(
 const totalAttBytes = computed(() =>
   attachments.value.reduce((sum, a) => sum + a.size, 0),
 );
+
+const sameDomainTempHits = computed(() => {
+  if (!s.compose || !selectedAccount.value) return [];
+  const allRecipients = [
+    ...parseAddressList(s.compose.to),
+    ...(showCc.value ? parseAddressList(s.compose.cc) : []),
+    ...(showBcc.value ? parseAddressList(s.compose.bcc) : []),
+  ];
+  return findSameDomainTempConflicts(selectedAccount.value.email, allRecipients);
+});
 
 onMounted(() => {
   if (s.compose && !s.compose.attachments) {
@@ -390,6 +401,17 @@ function insertBodyEmoji(emoji: string) {
             @input="s.compose.dirty = true"
           />
         </div>
+      </div>
+
+      <div
+        v-if="sameDomainTempHits.length"
+        class="inline-warn-banner"
+        role="status"
+      >
+        <Icon name="alert" :size="14" />
+        <span>
+          {{ sameDomainTempHits.join("、") }} 与主力发件域名相同，会被主力邮局判为站内互发而退信；测试收信请改用「随机二级子域」临时邮箱或外部邮箱。
+        </span>
       </div>
 
       <div

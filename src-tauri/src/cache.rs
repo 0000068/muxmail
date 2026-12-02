@@ -25,6 +25,7 @@ pub struct CachedInbox {
     pub mails: Vec<UnifiedMail>,
     pub cloud_accounts: Vec<cloud_mail::Account>,
     pub cache_bytes: u64,
+    pub mail_count: usize,
 }
 
 pub struct MailCache {
@@ -81,6 +82,7 @@ impl MailCache {
                     .filter(|c| c.schema_version == CACHE_SCHEMA)
                     .map(|mut c| {
                         c.cache_bytes = len;
+                        c.mail_count = c.mails.len();
                         c
                     })
                     .unwrap_or_default()
@@ -99,6 +101,7 @@ impl MailCache {
         cloud_owner: Option<&str>,
         temp_owner: Option<&str>,
         allow_temp_cache: bool,
+        include_mails: bool,
     ) -> CachedInbox {
         let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let cloud_match =
@@ -107,19 +110,27 @@ impl MailCache {
             && temp_owner.is_some()
             && guard.temp_owner.as_deref() == temp_owner;
 
-        let mails = guard
-            .mails
-            .iter()
-            .filter(|m| match m.source {
-                Source::Cloud => cloud_match,
-                Source::Temp => temp_match,
-            })
-            .cloned()
-            .collect();
+        let matched = |m: &&UnifiedMail| match m.source {
+            Source::Cloud => cloud_match,
+            Source::Temp => temp_match,
+        };
+
+        let (mails, mail_count) = if include_mails {
+            let list: Vec<UnifiedMail> = guard.mails.iter().filter(matched).cloned().collect();
+            let count = list.len();
+            (list, count)
+        } else {
+            let count = guard.mails.iter().filter(matched).count();
+            (Vec::new(), count)
+        };
 
         CachedInbox {
             schema_version: CACHE_SCHEMA,
-            updated_at_ms: guard.updated_at_ms,
+            updated_at_ms: if mail_count > 0 || cloud_match || temp_match {
+                guard.updated_at_ms
+            } else {
+                0
+            },
             cloud_owner: if cloud_match {
                 guard.cloud_owner.clone()
             } else {
@@ -131,29 +142,31 @@ impl MailCache {
                 None
             },
             mails,
-            cloud_accounts: if cloud_match {
+            cloud_accounts: if include_mails && cloud_match {
                 guard.cloud_accounts.clone()
             } else {
                 Vec::new()
             },
-            cache_bytes: if cloud_match || temp_match {
+            cache_bytes: if mail_count > 0 && (cloud_match || temp_match) {
                 guard.cache_bytes
             } else {
                 0
             },
+            mail_count,
         }
     }
 
-    fn commit_locked(&self, guard: &mut CachedInbox) {
+    fn commit_locked(&self, guard: &mut CachedInbox) -> Result<(), String> {
         guard.schema_version = CACHE_SCHEMA;
         guard
             .mails
             .sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
         guard.mails.truncate(MAX_CACHED_MAILS);
+        guard.mail_count = guard.mails.len();
         guard.updated_at_ms = now_ms();
-        if let Ok(len) = persist(&self.path, guard) {
-            guard.cache_bytes = len;
-        }
+        let len = persist(&self.path, guard).map_err(|e| format!("无法写入本地缓存文件：{e}"))?;
+        guard.cache_bytes = len;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -166,7 +179,7 @@ impl MailCache {
         cloud_owner: Option<&str>,
         temp_owner: Option<&str>,
         allow_temp_cache: bool,
-    ) {
+    ) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let cloud_same = cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner;
         let temp_same =
@@ -204,7 +217,7 @@ impl MailCache {
         } else if !cloud_same {
             guard.cloud_accounts.clear();
         }
-        self.commit_locked(&mut guard);
+        self.commit_locked(&mut guard)
     }
 
     pub fn merge_incoming(
@@ -213,9 +226,9 @@ impl MailCache {
         cloud_owner: Option<&str>,
         temp_owner: Option<&str>,
         allow_temp_cache: bool,
-    ) {
+    ) -> Result<(), String> {
         if incoming.is_empty() {
-            return;
+            return Ok(());
         }
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let cloud_same = cloud_owner.is_some() && guard.cloud_owner.as_deref() == cloud_owner;
@@ -249,8 +262,9 @@ impl MailCache {
         }
         guard.mails = map.into_values().collect();
         if changed {
-            self.commit_locked(&mut guard);
+            self.commit_locked(&mut guard)?;
         }
+        Ok(())
     }
 
     pub fn mark_read(&self, source: Source, id: i64, temp_address: Option<&str>) {
@@ -265,7 +279,7 @@ impl MailCache {
             }
         }
         if changed {
-            self.commit_locked(&mut guard);
+            let _ = self.commit_locked(&mut guard);
         }
     }
 
@@ -276,11 +290,11 @@ impl MailCache {
             !(m.source == source && m.id == id && m.temp_address.as_deref() == temp_address)
         });
         if guard.mails.len() != before {
-            self.commit_locked(&mut guard);
+            let _ = self.commit_locked(&mut guard);
         }
     }
 
-    pub fn prune_source(&self, source: Source) {
+    pub fn prune_source(&self, source: Source) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         guard.mails.retain(|m| m.source != source);
         match source {
@@ -292,18 +306,19 @@ impl MailCache {
                 guard.temp_owner = None;
             }
         }
-        self.commit_locked(&mut guard);
+        self.commit_locked(&mut guard)
     }
 
-    pub fn prune_temp_address(&self, address: &str) {
+    pub fn prune_temp_address(&self, address: &str) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let before = guard.mails.len();
         guard
             .mails
             .retain(|m| !(m.source == Source::Temp && m.temp_address.as_deref() == Some(address)));
         if guard.mails.len() != before {
-            self.commit_locked(&mut guard);
+            self.commit_locked(&mut guard)?;
         }
+        Ok(())
     }
 
     pub fn clear(&self) -> Result<(), String> {

@@ -58,6 +58,143 @@ impl Default for Preferences {
     }
 }
 
+/// Explicit on-disk secret representation.
+/// - New format: `{ "v": 2, "dpapi": "<base64>" }` (never collides with plaintext strings starting with `dpapi:`)
+/// - Backward compatible when reading legacy `v1.7.0` plaintext strings and `v1.7.1` `"dpapi:<b64>"` strings.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+enum DiskSecret {
+    Envelope { v: u8, dpapi: String },
+    LegacyString(String),
+}
+
+/// Runtime credential wrapper that caches its encrypted on-disk blob so preference-only
+/// updates (`theme`, `list_pane_width`, `dnd`) NEVER re-encrypt unchanged secrets, and
+/// gracefully records decrypt failure per connection instead of blocking app startup.
+#[derive(Clone, Default)]
+pub struct SecretField {
+    plain: String,
+    disk_cipher: Option<String>,
+    decrypt_error: Option<String>,
+}
+
+impl SecretField {
+    pub fn from_plain(plain: String) -> Self {
+        Self {
+            plain,
+            disk_cipher: None,
+            decrypt_error: None,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.plain
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.plain.is_empty()
+    }
+
+    pub fn has_decrypt_error(&self) -> bool {
+        self.decrypt_error.is_some()
+    }
+
+    pub fn decrypt_error(&self) -> Option<&str> {
+        self.decrypt_error.as_deref()
+    }
+
+    fn from_disk(raw: DiskSecret) -> (Self, bool) {
+        match raw {
+            DiskSecret::Envelope { v: 2, dpapi } => {
+                if dpapi.is_empty() {
+                    return (Self::default(), false);
+                }
+                match dpapi::unprotect_b64(&dpapi) {
+                    Ok(plain) => (
+                        Self {
+                            plain,
+                            disk_cipher: Some(dpapi),
+                            decrypt_error: None,
+                        },
+                        false,
+                    ),
+                    Err(err) => (
+                        Self {
+                            plain: String::new(),
+                            disk_cipher: Some(dpapi),
+                            decrypt_error: Some(err),
+                        },
+                        false,
+                    ),
+                }
+            }
+            DiskSecret::Envelope { dpapi, .. } => (
+                Self {
+                    plain: String::new(),
+                    disk_cipher: Some(dpapi),
+                    decrypt_error: Some("不支持的加密凭证格式版本，请重新连接".into()),
+                },
+                false,
+            ),
+            DiskSecret::LegacyString(s) => {
+                if s.is_empty() {
+                    return (Self::default(), false);
+                }
+                if let Some(b64) = dpapi::strip_legacy_prefix(&s) {
+                    match dpapi::unprotect_b64(b64) {
+                        Ok(plain) => (
+                            Self {
+                                plain,
+                                disk_cipher: Some(b64.to_owned()),
+                                decrypt_error: None,
+                            },
+                            true,
+                        ),
+                        Err(err) => (
+                            Self {
+                                plain: String::new(),
+                                disk_cipher: Some(b64.to_owned()),
+                                decrypt_error: Some(err),
+                            },
+                            false,
+                        ),
+                    }
+                } else {
+                    (
+                        Self {
+                            plain: s,
+                            disk_cipher: None,
+                            decrypt_error: None,
+                        },
+                        dpapi::is_supported(),
+                    )
+                }
+            }
+        }
+    }
+
+    fn to_disk_and_cache(&mut self) -> io::Result<DiskSecret> {
+        // Preserve untouched encrypted blob when decrypt failed OR when secret is unchanged.
+        if let Some(cipher) = &self.disk_cipher {
+            return Ok(DiskSecret::Envelope {
+                v: 2,
+                dpapi: cipher.clone(),
+            });
+        }
+        if self.plain.is_empty() {
+            return Ok(DiskSecret::LegacyString(String::new()));
+        }
+        if dpapi::is_supported() {
+            let cipher = dpapi::protect_plaintext(&self.plain)
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+            self.disk_cipher = Some(cipher.clone());
+            Ok(DiskSecret::Envelope { v: 2, dpapi: cipher })
+        } else {
+            Ok(DiskSecret::LegacyString(self.plain.clone()))
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudInfo {
@@ -66,12 +203,16 @@ pub struct CloudInfo {
     pub email: String,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct Cloud {
-    #[serde(flatten)]
     pub info: CloudInfo,
-    pub token: String,
+    pub token_field: SecretField,
+}
+
+impl Cloud {
+    pub fn token(&self) -> &str {
+        self.token_field.as_str()
+    }
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -96,26 +237,32 @@ pub struct BoxInfo {
     pub invalid: bool,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct Mailbox {
-    #[serde(flatten)]
     pub info: BoxInfo,
-    pub jwt: String,
+    pub jwt_field: SecretField,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+impl Mailbox {
+    pub fn jwt(&self) -> &str {
+        self.jwt_field.as_str()
+    }
+}
+
+#[derive(Clone)]
 pub struct Temp {
     pub url: String,
     pub label: String,
-    pub site_password: String,
-    #[serde(flatten)]
+    pub site_password_field: SecretField,
     pub caps: Capabilities,
     pub mailboxes: Vec<Mailbox>,
 }
 
 impl Temp {
+    pub fn site_password(&self) -> &str {
+        self.site_password_field.as_str()
+    }
+
     pub fn mailbox(&self, address: &str) -> Result<&Mailbox, String> {
         self.mailboxes
             .iter()
@@ -124,18 +271,13 @@ impl Temp {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct AppConfig {
     pub schema_version: u32,
     pub cloud_mail: Option<Cloud>,
     pub temp_mail: Option<Temp>,
-    #[serde(flatten)]
     pub prefs: Preferences,
-    // Prevent an in-flight request from restoring credentials after disconnect/reset.
-    #[serde(skip)]
     pub cloud_epoch: u64,
-    #[serde(skip)]
     pub temp_epoch: u64,
 }
 
@@ -155,6 +297,16 @@ impl AppConfig {
             .as_ref()
             .map(|t| t.url.trim().to_ascii_lowercase())
     }
+
+    pub fn has_any_decrypt_error(&self) -> bool {
+        self.cloud_mail
+            .as_ref()
+            .is_some_and(|c| c.token_field.has_decrypt_error())
+            || self.temp_mail.as_ref().is_some_and(|t| {
+                t.site_password_field.has_decrypt_error()
+                    || t.mailboxes.iter().any(|b| b.jwt_field.has_decrypt_error())
+            })
+    }
 }
 
 impl Default for AppConfig {
@@ -167,6 +319,135 @@ impl Default for AppConfig {
             cloud_epoch: 0,
             temp_epoch: 0,
         }
+    }
+}
+
+// --- Explicit On-Disk Serde Models ---
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskCloud {
+    #[serde(flatten)]
+    info: CloudInfo,
+    token: DiskSecret,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskMailbox {
+    #[serde(flatten)]
+    info: BoxInfo,
+    jwt: DiskSecret,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskTemp {
+    url: String,
+    label: String,
+    site_password: DiskSecret,
+    #[serde(flatten)]
+    caps: Capabilities,
+    mailboxes: Vec<DiskMailbox>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskConfig {
+    schema_version: u32,
+    cloud_mail: Option<DiskCloud>,
+    temp_mail: Option<DiskTemp>,
+    #[serde(flatten)]
+    prefs: Preferences,
+}
+
+impl DiskConfig {
+    fn into_runtime(self) -> (AppConfig, bool) {
+        let mut needs_migration = false;
+        let cloud_mail = self.cloud_mail.map(|c| {
+            let (token_field, mig) = SecretField::from_disk(c.token);
+            needs_migration |= mig;
+            Cloud {
+                info: c.info,
+                token_field,
+            }
+        });
+        let temp_mail = self.temp_mail.map(|t| {
+            let (site_password_field, mig_pw) = SecretField::from_disk(t.site_password);
+            needs_migration |= mig_pw;
+            let mailboxes = t
+                .mailboxes
+                .into_iter()
+                .map(|mut b| {
+                    let (jwt_field, mig_jwt) = SecretField::from_disk(b.jwt);
+                    needs_migration |= mig_jwt;
+                    if jwt_field.has_decrypt_error() {
+                        b.info.invalid = true;
+                    }
+                    Mailbox {
+                        info: b.info,
+                        jwt_field,
+                    }
+                })
+                .collect();
+            Temp {
+                url: t.url,
+                label: t.label,
+                site_password_field,
+                caps: t.caps,
+                mailboxes,
+            }
+        });
+        let mut prefs = self.prefs;
+        prefs.list_pane_width = prefs.list_pane_width.clamp(260, 460);
+        prefs.temp_poll_seconds = normalize_poll_seconds(prefs.temp_poll_seconds);
+        (
+            AppConfig {
+                schema_version: 2,
+                cloud_mail,
+                temp_mail,
+                prefs,
+                cloud_epoch: 0,
+                temp_epoch: 0,
+            },
+            needs_migration,
+        )
+    }
+
+    fn from_runtime(cfg: &mut AppConfig) -> io::Result<Self> {
+        let cloud_mail = match &mut cfg.cloud_mail {
+            Some(c) => Some(DiskCloud {
+                info: c.info.clone(),
+                token: c.token_field.to_disk_and_cache()?,
+            }),
+            None => None,
+        };
+        let temp_mail = match &mut cfg.temp_mail {
+            Some(t) => {
+                let site_password = t.site_password_field.to_disk_and_cache()?;
+                let mut mailboxes = Vec::with_capacity(t.mailboxes.len());
+                for b in &mut t.mailboxes {
+                    mailboxes.push(DiskMailbox {
+                        info: b.info.clone(),
+                        jwt: b.jwt_field.to_disk_and_cache()?,
+                    });
+                }
+                Some(DiskTemp {
+                    url: t.url.clone(),
+                    label: t.label.clone(),
+                    site_password,
+                    caps: t.caps.clone(),
+                    mailboxes,
+                })
+            }
+            None => None,
+        };
+        Ok(Self {
+            schema_version: 2,
+            cloud_mail,
+            temp_mail,
+            prefs: cfg.prefs.clone(),
+        })
     }
 }
 
@@ -191,6 +472,8 @@ pub struct PublicConfig {
     config_path: String,
     needs_onboarding: bool,
     secrets_protected: bool,
+    cloud_decrypt_error: Option<String>,
+    temp_decrypt_error: Option<String>,
 }
 
 pub struct Store {
@@ -198,54 +481,8 @@ pub struct Store {
     config: Mutex<AppConfig>,
 }
 
-fn protect_for_disk(config: &AppConfig) -> io::Result<AppConfig> {
-    let mut on_disk = config.clone();
-    if let Some(cloud) = &mut on_disk.cloud_mail {
-        cloud.token = dpapi::protect(&cloud.token)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-    }
-    if let Some(temp) = &mut on_disk.temp_mail {
-        temp.site_password = dpapi::protect(&temp.site_password)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-        for b in &mut temp.mailboxes {
-            b.jwt = dpapi::protect(&b.jwt)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-        }
-    }
-    Ok(on_disk)
-}
-
-fn unprotect_from_disk(config: &mut AppConfig) -> io::Result<bool> {
-    let mut needs_migration = false;
-    if let Some(cloud) = &mut config.cloud_mail {
-        if !cloud.token.is_empty() && !dpapi::is_protected(&cloud.token) && dpapi::is_supported() {
-            needs_migration = true;
-        }
-        cloud.token = dpapi::unprotect(&cloud.token)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    }
-    if let Some(temp) = &mut config.temp_mail {
-        if !temp.site_password.is_empty()
-            && !dpapi::is_protected(&temp.site_password)
-            && dpapi::is_supported()
-        {
-            needs_migration = true;
-        }
-        temp.site_password = dpapi::unprotect(&temp.site_password)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        for b in &mut temp.mailboxes {
-            if !b.jwt.is_empty() && !dpapi::is_protected(&b.jwt) && dpapi::is_supported() {
-                needs_migration = true;
-            }
-            b.jwt = dpapi::unprotect(&b.jwt)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        }
-    }
-    Ok(needs_migration)
-}
-
-fn persist(path: &Path, config: &AppConfig) -> io::Result<()> {
-    let on_disk = protect_for_disk(config)?;
+fn persist(path: &Path, config: &mut AppConfig) -> io::Result<()> {
+    let on_disk = DiskConfig::from_runtime(config)?;
     let bytes = serde_json::to_vec_pretty(&on_disk)?;
     let tmp = path.with_extension("tmp");
     let result = (|| {
@@ -253,7 +490,7 @@ fn persist(path: &Path, config: &AppConfig) -> io::Result<()> {
         f.write_all(&bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, path) // Windows: atomic replace without unlinking original first.
+        fs::rename(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);
@@ -269,20 +506,18 @@ impl Store {
             Ok(bytes) => {
                 let raw: serde_json::Value = serde_json::from_slice(&bytes)?;
                 if raw["schemaVersion"] == 2 {
-                    let mut cfg: AppConfig = serde_json::from_value(raw)?;
-                    cfg.prefs.list_pane_width = cfg.prefs.list_pane_width.clamp(260, 460);
-                    cfg.prefs.temp_poll_seconds =
-                        normalize_poll_seconds(cfg.prefs.temp_poll_seconds);
-                    let needs_migration = unprotect_from_disk(&mut cfg)?;
-                    if needs_migration {
-                        // Migrate legacy plaintext credentials to DPAPI after verifying round-trip decrypt.
-                        persist(&path, &cfg)?;
+                    let disk: DiskConfig = serde_json::from_value(raw)?;
+                    let (mut cfg, needs_migration) = disk.into_runtime();
+                    // Only auto-migrate when every credential decrypted cleanly; if any
+                    // field failed DPAPI decrypt, leave the original file untouched on disk.
+                    if needs_migration && !cfg.has_any_decrypt_error() {
+                        persist(&path, &mut cfg)?;
                     }
                     cfg
                 } else if raw.get("schemaVersion").is_none() && raw.get("mail_url").is_some() {
                     let mut cfg = AppConfig::default();
                     cfg.prefs.close_to_tray = raw["close_to_tray"].as_bool().unwrap_or(true);
-                    persist(&path, &cfg)?;
+                    persist(&path, &mut cfg)?;
                     cfg
                 } else {
                     return Err(io::Error::new(
@@ -292,8 +527,8 @@ impl Store {
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let cfg = AppConfig::default();
-                persist(&path, &cfg)?;
+                let mut cfg = AppConfig::default();
+                persist(&path, &mut cfg)?;
                 cfg
             }
             Err(e) => return Err(e),
@@ -311,6 +546,13 @@ impl Store {
             .clone()
     }
 
+    /// Runs `f` while holding the store lock so cache writes / epoch checks cannot race
+    /// with concurrent account switches, disconnects, or `clear_all_local_data`.
+    pub fn with_lock<T>(&self, f: impl FnOnce(&AppConfig) -> T) -> T {
+        let guard = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        f(&guard)
+    }
+
     pub fn update<T>(
         &self,
         edit: impl FnOnce(&mut AppConfig) -> Result<T, String>,
@@ -318,26 +560,52 @@ impl Store {
         let mut current = self.config.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = current.clone();
         let value = edit(&mut next)?;
-        persist(&self.path, &next).map_err(|e| format!("无法保存本地配置：{e}"))?;
+        persist(&self.path, &mut next).map_err(|e| format!("无法保存本地配置：{e}"))?;
         *current = next;
         Ok(value)
     }
 
     pub fn public(&self) -> PublicConfig {
         let cfg = self.read();
+        let cloud_decrypt_error = cfg
+            .cloud_mail
+            .as_ref()
+            .and_then(|c| c.token_field.decrypt_error().map(str::to_owned));
+        let temp_decrypt_error = cfg.temp_mail.as_ref().and_then(|t| {
+            t.site_password_field
+                .decrypt_error()
+                .map(str::to_owned)
+                .or_else(|| {
+                    let bad = t
+                        .mailboxes
+                        .iter()
+                        .filter(|b| b.jwt_field.has_decrypt_error())
+                        .count();
+                    if bad > 0 {
+                        Some(format!(
+                            "有 {bad} 个本地临时邮箱凭证无法用当前 Windows 用户解密，请重新导入或本机移除"
+                        ))
+                    } else {
+                        None
+                    }
+                })
+        });
         PublicConfig {
             needs_onboarding: cfg.cloud_mail.is_none() && cfg.temp_mail.is_none(),
             cloud_mail: cfg.cloud_mail.map(|c| c.info),
             temp_mail: cfg.temp_mail.map(|t| PublicTemp {
                 url: t.url,
                 label: t.label,
-                has_site_password: !t.site_password.is_empty(),
+                has_site_password: !t.site_password_field.is_empty()
+                    || t.site_password_field.has_decrypt_error(),
                 caps: t.caps,
                 mailboxes: t.mailboxes.into_iter().map(|b| b.info).collect(),
             }),
             prefs: cfg.prefs,
             config_path: self.path.display().to_string(),
             secrets_protected: dpapi::is_supported(),
+            cloud_decrypt_error,
+            temp_decrypt_error,
         }
     }
 }

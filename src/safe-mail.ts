@@ -44,9 +44,10 @@ export function mailDocument(
 
   // Walk elements bottom-up so unwrapping unknown structural containers keeps
   // legitimate receipt/body text intact while forbidden tags are dropped wholesale.
+  // Use `t.content.contains(el)` (NOT `el.isConnected`, which is always false inside an offline <template>).
   const all = [...t.content.querySelectorAll("*")].reverse();
   for (const el of all) {
-    if (!el.isConnected) continue;
+    if (!t.content.contains(el)) continue;
     const local = el.localName.toLowerCase();
     if (
       el.namespaceURI !== "http://www.w3.org/1999/xhtml" ||
@@ -129,9 +130,11 @@ export function mailDocument(
     el.removeAttribute("data-img");
   }
 
+  // Only count rendered text or images that actually have a valid `src` so empty <img> tags
+  // never suppress a legitimate plain-text fallback.
   const hasVisibleContent =
     Boolean((t.content.textContent || "").trim()) ||
-    t.content.querySelector("img") !== null;
+    t.content.querySelector("img[src]") !== null;
 
   const csp = `default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:${allowImages ? " https:" : ""}; font-src data:; base-uri 'none'; form-action 'none'`;
   const palette = darkSurface
@@ -152,4 +155,74 @@ export function mailDocument(
     hasVisibleContent,
     srcdoc: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><style>${css}</style></head><body>${t.innerHTML}</body></html>`,
   };
+}
+
+const BLOCK_TAGS = new Set([
+  "p",
+  "div",
+  "section",
+  "article",
+  "header",
+  "footer",
+  "main",
+  "aside",
+  "blockquote",
+  "pre",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "li",
+  "tr",
+  "dt",
+  "dd",
+  "hr",
+]);
+
+/**
+ * Extracts full paragraph-preserving plain text from an HTML email via DOMPurify
+ * (never truncates to 200 chars like list preview), used for Forwarding and Copy Body.
+ */
+export function extractSanitizedPlainText(raw: string): string {
+  if (!raw.trim()) return "";
+  const clean = DOMPurify.sanitize(raw, {
+    ALLOWED_TAGS: tags,
+    ALLOWED_ATTR: ["href"],
+    FORBID_TAGS: forbidden,
+  });
+  const t = document.createElement("template");
+  t.innerHTML = clean;
+  const out: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = (node.textContent || "").replace(/\s+/g, " ");
+      if (txt) out.push(txt);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as Element;
+    const tag = el.localName.toLowerCase();
+    if (tag === "br") {
+      out.push("\n");
+      return;
+    }
+    if (tag === "hr") {
+      out.push("\n---\n");
+      return;
+    }
+    if (tag === "li") out.push("\n• ");
+    else if (BLOCK_TAGS.has(tag)) out.push("\n");
+    for (const child of el.childNodes) walk(child);
+    if (tag === "td" || tag === "th") out.push("\t");
+    else if (BLOCK_TAGS.has(tag)) out.push("\n");
+  };
+  for (const child of t.content.childNodes) walk(child);
+  return out
+    .join("")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

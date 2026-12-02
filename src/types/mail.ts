@@ -46,6 +46,8 @@ export interface PublicConfig extends Preferences {
   configPath: string;
   needsOnboarding: boolean;
   secretsProtected: boolean;
+  cloudDecryptError: string | null;
+  tempDecryptError: string | null;
   cloudMail: CloudInfo | null;
   tempMail: TempInfo | null;
 }
@@ -121,16 +123,22 @@ export interface SyncStatus {
   cloudMode: "idle" | "connecting" | "ws" | "poll" | "auth_expired" | string;
   cloudDetail: string;
   cloudLastOkMs: number;
+  cloudWsAliveMs: number;
   cloudLastError: string;
-  tempMode: "idle" | "polling" | "disabled" | string;
+  cloudNextRetryMs: number;
+  tempMode: "idle" | "polling" | "disabled" | "auth_expired" | string;
   tempLastOkMs: number;
   tempLastError: string;
+  tempNextRetryMs: number;
   shortcutRegistered: boolean;
   dnd: boolean;
 }
 export interface SyncNewMailsEvent {
   source: Source;
   mails: UnifiedMail[];
+}
+export interface ComposeAttachmentDraft extends SendAttachment {
+  size: number;
 }
 export interface ComposeDraft {
   accountId: number | null;
@@ -141,6 +149,8 @@ export interface ComposeDraft {
   bcc: string;
   subject: string;
   text: string;
+  attachments?: ComposeAttachmentDraft[];
+  forwardedAttachmentNote?: string;
   dirty?: boolean;
 }
 export interface CachedInbox {
@@ -151,6 +161,7 @@ export interface CachedInbox {
   mails: UnifiedMail[];
   cloudAccounts: Account[];
   cacheBytes: number;
+  mailCount: number;
 }
 export interface UpdateInfo {
   currentVersion: string;

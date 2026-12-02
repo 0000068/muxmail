@@ -62,12 +62,15 @@ async fn api(
     query: &[(&str, String)],
     body: Option<Value>,
 ) -> Result<Value, String> {
+    if let Some(err) = c.token_field.decrypt_error() {
+        return Err(format!("401：{err}"));
+    }
     data(
         http.send(
             method,
             &c.info.url,
             path,
-            Auth::Cloud(Some(&c.token)),
+            Auth::Cloud(Some(c.token())),
             query,
             body,
         )
@@ -423,7 +426,10 @@ pub async fn attachment(http: &Http, c: &Cloud, key: &str) -> Result<Response, S
     {
         return Err("无效的附件键".into());
     }
-    let auth = || Auth::Cloud(Some(c.token.as_str()));
+    if let Some(err) = c.token_field.decrypt_error() {
+        return Err(format!("401：{err}"));
+    }
+    let auth = || Auth::Cloud(Some(c.token()));
     if key.starts_with("attachments/") || key.starts_with("static/") {
         let r = http
             .send(

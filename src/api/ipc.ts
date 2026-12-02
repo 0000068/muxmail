@@ -35,7 +35,8 @@ export const api = {
   disconnectTemp: () => invoke<void>("disconnect_temp_mail"),
   clear: () => invoke<void>("clear_all_local_data"),
   inbox: (q: InboxQuery) => invoke<Inbox>("fetch_unified_inbox", { ...q }),
-  cachedInbox: () => invoke<CachedInbox>("get_cached_inbox"),
+  cachedInbox: (includeMails = true) =>
+    invoke<CachedInbox>("get_cached_inbox", { includeMails }),
   clearCache: () => invoke<void>("clear_mail_cache"),
   checkUpdate: () => invoke<UpdateInfo>("check_for_update"),
   installUpdate: () => invoke<void>("download_and_install_update"),

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { mailDocument } from "../safe-mail";
 import { open, s } from "../stores/app";
-import { safeLink } from "../mail-format";
+import { safeLink, keyOf } from "../mail-format";
 import type { UnifiedMail } from "../types/mail";
 import Icon from "./Icon.vue";
 
@@ -18,7 +18,7 @@ const height = ref(72);
 const frame = ref<HTMLIFrameElement>();
 
 watch(
-  () => s.cfg.blockRemoteImages,
+  () => [s.cfg.blockRemoteImages, keyOf(p.mail)] as const,
   () => {
     once.value = false;
   },

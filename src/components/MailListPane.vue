@@ -233,8 +233,19 @@ function onDocDown(e: MouseEvent) {
   }
 }
 
-onMounted(() => document.addEventListener("mousedown", onDocDown));
-onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
+const winW = ref(typeof window !== "undefined" ? window.innerWidth : 1200);
+function onWinResize() {
+  winW.value = window.innerWidth;
+}
+
+onMounted(() => {
+  document.addEventListener("mousedown", onDocDown);
+  window.addEventListener("resize", onWinResize);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("mousedown", onDocDown);
+  window.removeEventListener("resize", onWinResize);
+});
 
 function scrollSelectedIntoView() {
   void nextTick(() => {
@@ -250,7 +261,14 @@ defineExpose({
 });
 
 const listWidth = ref<number>();
-const width = computed(() => listWidth.value ?? s.cfg.listPaneWidth);
+const rawWidth = computed(() => listWidth.value ?? s.cfg.listPaneWidth);
+// Dynamically clamp effective list width on narrow viewports so the reader pane ALWAYS
+// retains >= 380px even if the user saved a wide 440px list width on a larger monitor.
+const width = computed(() => {
+  const maxForViewport =
+    winW.value < 980 ? Math.max(250, Math.min(340, winW.value - 380)) : 440;
+  return Math.min(rawWidth.value, maxForViewport);
+});
 let start = 0,
   initial = 0;
 
@@ -484,6 +502,26 @@ async function finish() {
       </div>
 
       <div
+        v-else-if="
+          s.initialSyncDone &&
+          s.loading &&
+          (s.loadingCloud !== s.loadingTemp)
+        "
+        class="cache-banner"
+      >
+        <span class="row" style="gap: 6px">
+          <Icon name="refresh" :size="13" class="spin" />
+          <span>
+            {{
+              s.loadingCloud
+                ? "临时邮箱已加载，正在同步主力邮局…"
+                : "主力邮局已加载，正在同步临时邮箱…"
+            }}
+          </span>
+        </span>
+      </div>
+
+      <div
         v-for="{ row: e, key } in errorRows"
         :key="key"
         class="err-banner"
@@ -559,10 +597,10 @@ async function finish() {
           }"
           @click="onRowClick($event, m)"
           @contextmenu.prevent="openMailContext($event, m)"
-          @keydown.enter.prevent="
+          @keydown.enter.self.prevent="
             s.batchMode ? toggleCheckMail(keyOf(m)) : selectMail(m)
           "
-          @keydown.space.prevent="
+          @keydown.space.self.prevent="
             s.batchMode ? toggleCheckMail(keyOf(m)) : selectMail(m)
           "
         >

@@ -1,22 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { formatBytes } from "../mail-format";
 import {
+  extractEmailAddr,
   filter,
+  minimizeCompose,
   notify,
   refreshSentHistory,
   requestCloseCompose,
   s,
   sendEmail,
 } from "../stores/app";
-import type { SendAttachment } from "../types/mail";
+import type { ComposeAttachmentDraft } from "../types/mail";
 import EmojiPicker from "./EmojiPicker.vue";
 import Icon from "./Icon.vue";
 import SaltSelect, { type SelectOption } from "./SaltSelect.vue";
-
-interface LocalAttachment extends SendAttachment {
-  size: number;
-}
 
 const MAX_FILES = 10;
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
@@ -26,11 +24,16 @@ const bodyInput = ref<HTMLTextAreaElement>();
 const toInput = ref<HTMLInputElement>();
 const showCc = ref(Boolean(s.compose?.cc));
 const showBcc = ref(Boolean(s.compose?.bcc));
-const attachments = ref<LocalAttachment[]>([]);
 const formError = ref("");
 const uncertainSend = ref(false);
 const checkingSent = ref(false);
 const sentCheckHint = ref("");
+const sentCheckError = ref(false);
+const submitStartedAt = ref(0);
+
+const attachments = computed<ComposeAttachmentDraft[]>(
+  () => s.compose?.attachments ?? [],
+);
 
 const accountOptions = computed<SelectOption[]>(() =>
   s.accounts.map((a) => ({
@@ -50,23 +53,20 @@ const selectedAccountId = computed({
   },
 });
 
-const selectedAccount = computed(() =>
-  s.accounts.find((a) => String(a.accountId) === selectedAccountId.value) ??
-  null,
+const selectedAccount = computed(
+  () =>
+    s.accounts.find((a) => String(a.accountId) === selectedAccountId.value) ??
+    null,
 );
 
 const totalAttBytes = computed(() =>
   attachments.value.reduce((sum, a) => sum + a.size, 0),
 );
 
-watch(
-  () => attachments.value.length,
-  (len) => {
-    if (s.compose && len > 0) s.compose.dirty = true;
-  },
-);
-
 onMounted(() => {
+  if (s.compose && !s.compose.attachments) {
+    s.compose.attachments = [];
+  }
   if (s.compose?.to) bodyInput.value?.focus();
   else toInput.value?.focus();
 });
@@ -92,6 +92,8 @@ function readBase64(file: File): Promise<string> {
 }
 
 async function onPickFiles(e: Event) {
+  if (!s.compose) return;
+  if (!s.compose.attachments) s.compose.attachments = [];
   const input = e.target as HTMLInputElement;
   const picked = Array.from(input.files ?? []);
   input.value = "";
@@ -100,7 +102,7 @@ async function onPickFiles(e: Event) {
   formError.value = "";
   let runningBytes = totalAttBytes.value;
   for (const file of picked) {
-    if (attachments.value.length >= MAX_FILES) {
+    if (s.compose.attachments.length >= MAX_FILES) {
       formError.value = `单封邮件最多添加 ${MAX_FILES} 个附件`;
       break;
     }
@@ -110,12 +112,13 @@ async function onPickFiles(e: Event) {
     }
     try {
       const contentBase64 = await readBase64(file);
-      attachments.value.push({
+      s.compose.attachments.push({
         filename: file.name,
         mimeType: file.type || "application/octet-stream",
         contentBase64,
         size: file.size,
       });
+      s.compose.dirty = true;
       runningBytes += file.size;
     } catch (err) {
       notify(String(err), "error");
@@ -124,7 +127,8 @@ async function onPickFiles(e: Event) {
 }
 
 function removeAtt(index: number) {
-  attachments.value.splice(index, 1);
+  if (!s.compose?.attachments) return;
+  s.compose.attachments.splice(index, 1);
   formError.value = "";
 }
 
@@ -157,6 +161,8 @@ async function submit() {
 
   uncertainSend.value = false;
   sentCheckHint.value = "";
+  sentCheckError.value = false;
+  submitStartedAt.value = Date.now();
   const res = await sendEmail({
     accountId: account.accountId,
     name: account.name?.trim() || "",
@@ -178,30 +184,68 @@ async function submit() {
   });
   if (res.ok) {
     s.compose = null;
+    s.composeMinimized = false;
   } else if (res.uncertain) {
     uncertainSend.value = true;
   }
 }
 
 async function checkSentMailbox() {
-  if (checkingSent.value) return;
+  if (checkingSent.value || !s.compose) return;
   checkingSent.value = true;
   sentCheckHint.value = "";
+  sentCheckError.value = false;
   try {
-    await refreshSentHistory(true);
-    const recent = s.sentPool[0];
-    if (recent && Date.now() - recent.timestampMs < 5 * 60 * 1000) {
-      sentCheckHint.value = `「已发送」最新记录：${recent.subject || "无主题"}（收件人 ${recent.recipient || "未知"}）`;
+    await refreshSentHistory(true, true);
+    const wantedTo = parseAddressList(s.compose.to).map((x) =>
+      extractEmailAddr(x),
+    );
+    const wantedSubj = s.compose.subject.trim().toLowerCase();
+    const wantedAcc = selectedAccount.value;
+    const minTs = submitStartedAt.value
+      ? submitStartedAt.value - 90_000
+      : Date.now() - 5 * 60_000;
+
+    const candidates = s.sentPool.filter((m) => {
+      if (m.timestampMs > 0 && m.timestampMs < minTs) return false;
+      const sameAcc =
+        !wantedAcc ||
+        m.accountId === wantedAcc.accountId ||
+        extractEmailAddr(m.senderAddress) === wantedAcc.email.toLowerCase();
+      if (!sameAcc) return false;
+      const rec = extractEmailAddr(m.recipient);
+      const toMatch =
+        !wantedTo.length || wantedTo.some((addr) => addr && rec.includes(addr));
+      const subjMatch =
+        !wantedSubj || (m.subject || "").trim().toLowerCase() === wantedSubj;
+      return toMatch && subjMatch;
+    });
+
+    if (candidates.length) {
+      const top = candidates[0];
+      const hm = top.timestampMs
+        ? new Date(top.timestampMs).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          })
+        : "";
+      sentCheckHint.value = `找到 ${candidates.length} 条匹配的「已发送」记录：${top.subject || "无主题"} → ${top.recipient}${hm ? `（${hm}）` : ""}，请勿重复发送。`;
     } else {
-      sentCheckHint.value = "「已发送」暂未发现刚刚的发信记录，你可前往核对后再决定是否重发。";
+      sentCheckHint.value =
+        "在「已发送」中暂未匹配到本次发件人、收件人与主题一致的记录，可先「最小化去已发送核对」后再决定是否重发。";
     }
+  } catch (e) {
+    sentCheckError.value = true;
+    sentCheckHint.value = `核对「已发送」失败：${String(e)}（草稿已保留）`;
   } finally {
     checkingSent.value = false;
   }
 }
 
 function goToSentView() {
-  s.compose = null;
+  // Preserve draft + attachments by minimizing compose instead of discarding s.compose!
+  minimizeCompose();
   filter("cloud", null, "", 1);
 }
 
@@ -243,14 +287,25 @@ function insertBodyEmoji(emoji: string) {
     >
       <header class="modal-head">
         <h2>{{ s.compose.sendType === "reply" ? "回复邮件" : "撰写新邮件" }}</h2>
-        <button
-          type="button"
-          class="icon-btn"
-          aria-label="关闭写信窗口"
-          @click="requestCloseCompose"
-        >
-          <Icon name="close" :size="16" />
-        </button>
+        <div class="row" style="gap: 2px">
+          <button
+            type="button"
+            class="icon-btn"
+            title="最小化草稿（保留内容去查看邮件）"
+            aria-label="最小化草稿"
+            @click="minimizeCompose"
+          >
+            <Icon name="minimize" :size="14" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="关闭写信窗口"
+            @click="requestCloseCompose"
+          >
+            <Icon name="close" :size="16" />
+          </button>
+        </div>
       </header>
 
       <div class="salt-group allow-overflow compose-fields">
@@ -337,6 +392,17 @@ function insertBodyEmoji(emoji: string) {
         </div>
       </div>
 
+      <div
+        v-if="s.compose.forwardedAttachmentNote"
+        class="cache-banner"
+        style="margin: 0"
+      >
+        <span class="row" style="gap: 6px">
+          <Icon name="paperclip" :size="13" />
+          <span>{{ s.compose.forwardedAttachmentNote }}</span>
+        </span>
+      </div>
+
       <div class="salt-card compose-editor">
         <textarea
           ref="bodyInput"
@@ -367,7 +433,8 @@ function insertBodyEmoji(emoji: string) {
           </button>
         </span>
         <small class="muted compose-att-summary">
-          {{ attachments.length }}/{{ MAX_FILES }} · {{ formatBytes(totalAttBytes) }} / 10 MB
+          {{ attachments.length }}/{{ MAX_FILES }} ·
+          {{ formatBytes(totalAttBytes) }} / 10 MB
         </small>
       </div>
 
@@ -377,11 +444,11 @@ function insertBodyEmoji(emoji: string) {
 
       <div v-if="uncertainSend" class="uncertain-banner">
         <div class="uncertain-copy">
-          <strong>发送结果待确认（草稿已保留）</strong>
-          <small>
+          <strong>发送结果待确认（草稿与附件已保留）</strong>
+          <small :class="{ error: sentCheckError }">
             {{
               sentCheckHint ||
-              "请求超时或网络中断，邮局可能已受理。建议先检查「已发送」，避免重复发出。"
+              "请求超时或网络中断，邮局可能已受理。建议先核对「已发送」，避免重复发出。"
             }}
           </small>
         </div>
@@ -401,7 +468,7 @@ function insertBodyEmoji(emoji: string) {
             style="height: 28px; font-size: 12px"
             @click="goToSentView"
           >
-            打开已发送
+            最小化看已发送
           </button>
         </div>
       </div>
@@ -427,7 +494,11 @@ function insertBodyEmoji(emoji: string) {
           <small class="muted">Ctrl + Enter 发送</small>
         </div>
         <div class="row">
-          <button type="button" :disabled="s.sending" @click="requestCloseCompose">
+          <button
+            type="button"
+            :disabled="s.sending"
+            @click="requestCloseCompose"
+          >
             取消
           </button>
           <button

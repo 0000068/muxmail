@@ -13,9 +13,11 @@ import {
   mark,
   mergeIncomingMails,
   openCompose,
+  openSettings,
   refresh,
   remove,
   requestCloseCompose,
+  restoreCompose,
   s,
   selected,
   selectRelative,
@@ -42,6 +44,9 @@ import Icon from "./components/Icon.vue";
 const list = ref<InstanceType<typeof MailListPane>>();
 const reader = ref<InstanceType<typeof MailReaderPane>>();
 const system = matchMedia("(prefers-color-scheme: dark)");
+const isNarrowViewport = ref(
+  typeof window !== "undefined" ? window.innerWidth < 980 : false,
+);
 
 function applyTheme() {
   const resolved =
@@ -59,9 +64,10 @@ function keys(e: KeyboardEvent) {
     if (s.menu) s.menu = false;
     else if (s.confirm) s.confirm = null;
     else if (s.guide) s.guide = false;
-    else if (s.compose) requestCloseCompose();
+    else if (s.compose && !s.composeMinimized) requestCloseCompose();
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
+    else if (isNarrowViewport.value && s.sidebarOpen) s.sidebarOpen = false;
     else if (s.batchMode) exitBatchMode();
     else if (s.search) s.search = "";
     else if (isTauri()) void action(api.hide);
@@ -72,7 +78,7 @@ function keys(e: KeyboardEvent) {
     s.settings ||
     s.confirm ||
     s.boxDialog ||
-    s.compose ||
+    (s.compose && !s.composeMinimized) ||
     s.guide ||
     s.onboarding;
   if (modalOpen) return;
@@ -153,6 +159,7 @@ let lastWinWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
 
 function onWinResize() {
   const w = window.innerWidth;
+  isNarrowViewport.value = w < 980;
   if (lastWinWidth >= 980 && w < 980) {
     s.sidebarOpen = false;
   } else if (lastWinWidth < 980 && w >= 980) {
@@ -163,6 +170,7 @@ function onWinResize() {
 
 onMounted(async () => {
   if (window.innerWidth < 980) {
+    isNarrowViewport.value = true;
     s.sidebarOpen = false;
   }
   window.addEventListener("resize", onWinResize);
@@ -216,20 +224,63 @@ onBeforeUnmount(() => {
   <div v-if="s.startupError" class="err-banner" style="margin: 10px">
     <span>无法打开本地配置：{{ s.startupError }}</span>
   </div>
+  <div
+    v-if="!s.onboarding && (s.cfg.cloudDecryptError || s.cfg.tempDecryptError)"
+    class="err-banner"
+    style="margin: 6px 10px 0"
+  >
+    <span>
+      {{ s.cfg.cloudDecryptError || s.cfg.tempDecryptError }}
+    </span>
+    <button type="button" @click="openSettings('connections')">去重连</button>
+  </div>
   <Transition name="page" mode="out-in">
     <OnboardingView
       v-if="s.ready && s.onboarding"
       :key="'onboarding-' + s.onboardingRevision"
     />
-    <main v-else-if="s.ready" key="workspace" class="workspace">
-      <NavRail />
+    <main
+      v-else-if="s.ready"
+      key="workspace"
+      class="workspace"
+      :class="{ 'narrow-vp': isNarrowViewport }"
+    >
+      <div
+        v-if="isNarrowViewport && s.sidebarOpen"
+        class="rail-overlay-scrim"
+        aria-hidden="true"
+        @click="s.sidebarOpen = false"
+      />
+      <NavRail :overlay="isNarrowViewport" />
       <MailListPane ref="list" @quick-reply="reader?.focusQuickReply()" />
       <MailReaderPane ref="reader" @shortcut="keys" />
     </main>
   </Transition>
   <Transition name="modal"><SettingsModal v-if="s.settings" /></Transition>
   <Transition name="modal"><MailboxDialog v-if="s.boxDialog" /></Transition>
-  <Transition name="modal"><ComposeModal v-if="s.compose" /></Transition>
+  <Transition name="modal">
+    <ComposeModal v-if="s.compose && !s.composeMinimized" />
+  </Transition>
+  <Transition name="pop">
+    <div v-if="s.compose && s.composeMinimized" class="draft-restore-pill">
+      <button type="button" class="draft-restore-main" @click="restoreCompose">
+        <Icon name="edit" :size="13" />
+        <span class="truncate">
+          继续草稿{{ s.compose.subject ? `：${s.compose.subject}` : "" }}
+        </span>
+      </button>
+      <button
+        type="button"
+        class="icon-btn"
+        style="width: 22px; height: 22px"
+        title="放弃草稿"
+        aria-label="放弃草稿"
+        @click="requestCloseCompose"
+      >
+        <Icon name="close" :size="12" />
+      </button>
+    </div>
+  </Transition>
   <Transition name="modal"><SetupGuideModal v-if="s.guide" /></Transition>
   <Transition name="modal">
     <div v-if="s.confirm" class="overlay" @click.self="s.confirm = null">

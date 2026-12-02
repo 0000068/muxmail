@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { copy, open, openConnectTarget, s } from "../stores/app";
+import { copy, open, openConnectTarget, refresh, s } from "../stores/app";
 import type { GuideTab } from "../types/mail";
 import AppLogo from "./AppLogo.vue";
 import Icon from "./Icon.vue";
@@ -29,6 +29,15 @@ async function copySnippet(key: string, value: string) {
   copyTimer = setTimeout(() => {
     copiedKey.value = "";
   }, 1500);
+}
+function fmtClock(ms: number): string {
+  if (!ms) return "尚未拉取";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+}
+
+async function checkFirstMailNow() {
+  await refresh();
 }
 </script>
 
@@ -118,11 +127,39 @@ async function copySnippet(key: string, value: string) {
                 <div class="guide-step">
                   <span class="step-num tabular">03</span>
                   <div class="guide-step-copy">
-                    <strong>连接自建实例并发送第一封测试信</strong>
+                    <strong>连接自建实例并验证收到第一封信</strong>
                     <small>
-                      在 MuxMail 填入你自己的 HTTPS 实例地址，敏感凭证通过 Windows DPAPI 加密保护在本地。连好后用外部邮箱发一封测试信，10 秒内出现在收件箱即表示路由与凭证均正常。
+                      在 MuxMail 填入你自己的 HTTPS 实例地址，敏感凭证通过 Windows DPAPI 加密保护在本地。连好后用外部邮箱发一封测试信：主力邮局开启 WSS 时实时到达，临时邮箱按设置的轮询间隔（默认 {{ s.cfg.tempPollSeconds || 30 }} 秒）拉取，也可随时点击下方或顶栏刷新按钮立即检查首信。
                     </small>
+                    <div
+                      v-if="s.cfg.cloudMail || s.cfg.tempMail"
+                      class="guide-kv-list"
+                      style="margin-top: 6px"
+                    >
+                      <span v-if="s.cfg.cloudMail">
+                        <b>主力邮局</b>：已鉴权 · 上次取信 {{ fmtClock(s.syncStatus.cloudLastOkMs) }} ·
+                        {{ s.syncStatus.cloudMode === "ws" ? "WSS 实时推送" : "20s 增量轮询" }}
+                      </span>
+                      <span v-if="s.cfg.tempMail">
+                        <b>临时邮箱</b>：已鉴权 · 上次取信 {{ fmtClock(s.syncStatus.tempLastOkMs) }} ·
+                        {{ s.cfg.tempPollSeconds > 0 ? `每 ${s.cfg.tempPollSeconds}s 轮询` : "仅手动刷新" }}
+                      </span>
+                    </div>
                   </div>
+                  <button
+                    v-if="!s.onboarding && (s.cfg.cloudMail || s.cfg.tempMail)"
+                    type="button"
+                    class="tonal guide-link-btn"
+                    :disabled="s.loading"
+                    @click="checkFirstMailNow"
+                  >
+                    <Icon
+                      name="refresh"
+                      :size="12"
+                      :class="{ spin: s.loading }"
+                    />
+                    <span>{{ s.loading ? "检查中…" : "现在检查首信" }}</span>
+                  </button>
                 </div>
               </div>
             </section>

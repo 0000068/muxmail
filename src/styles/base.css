@@ -1041,13 +1041,21 @@ fieldset {
 
 /* ==================== Workspace (3-Column Classic Desktop Mail Layout) ==================== */
 .workspace {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   background: var(--salt-bg);
 }
 
-/* Column 1: Permanent Collapsible Left Navigation Rail */
+.rail-overlay-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: var(--salt-scrim);
+}
+
+/* Column 1: Permanent Collapsible Left Navigation Rail (floating overlay on narrow viewports) */
 .nav-rail {
   width: 214px;
   flex: none;
@@ -1058,10 +1066,55 @@ fieldset {
     opacity 0.18s ease;
 }
 
+.nav-rail.is-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  background: var(--salt-pane);
+  box-shadow: var(--salt-shadow-pop);
+}
+
 .nav-rail.collapsed {
   width: 0;
   opacity: 0;
   pointer-events: none;
+  box-shadow: none;
+}
+
+.draft-restore-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 5px 7px 5px 12px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-popup-solid);
+  box-shadow: var(--salt-shadow-pop);
+}
+
+.draft-restore-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.draft-restore-main:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--salt-highlight-text);
 }
 
 .nav-rail-inner {

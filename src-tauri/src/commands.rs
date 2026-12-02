@@ -3,7 +3,7 @@ use crate::{
     cache::{CachedInbox, MailCache},
     config::*,
     download,
-    http::{normalize_https_origin, Http},
+    http::{normalize_https_origin, Http, RateSlot},
     inbox::{self, Inbox},
     notification::Notifier,
     sync::{SyncHandle, SyncStatus},
@@ -55,6 +55,10 @@ pub fn save_preferences(
         res.map_err(|_| "无法更新系统开机自启动设置".to_string())?;
     }
 
+    if temp_session_only_cache && !prev.temp_session_only_cache {
+        cache.prune_source(Source::Temp)?;
+    }
+
     store.update(|c| {
         c.prefs = Preferences {
             theme,
@@ -70,10 +74,6 @@ pub fn save_preferences(
         };
         Ok(())
     })?;
-
-    if temp_session_only_cache && !prev.temp_session_only_cache {
-        cache.prune_source(Source::Temp);
-    }
 
     if global_shortcut_enabled != prev.global_shortcut_enabled {
         crate::apply_global_shortcut(&app, global_shortcut_enabled, &sync, dnd);
@@ -103,6 +103,7 @@ pub async fn test_and_connect_cloud_mail(
     let epoch = prev_cfg.cloud_epoch;
     let prev_owner = prev_cfg.cloud_owner();
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
+    http.clear_backoff(RateSlot::Cloud);
     let token = cloud_mail::login(&http, &url, email.trim(), &password).await?;
     let cloud = Cloud {
         info: CloudInfo {
@@ -110,7 +111,7 @@ pub async fn test_and_connect_cloud_mail(
             label,
             email: email.trim().into(),
         },
-        token,
+        token_field: SecretField::from_plain(token),
     };
     let accounts = cloud_mail::accounts(&http, &cloud).await?;
     let next_owner = store.update(|s| {
@@ -122,7 +123,7 @@ pub async fn test_and_connect_cloud_mail(
         Ok(s.cloud_owner())
     })?;
     if prev_owner != next_owner {
-        cache.prune_source(Source::Cloud);
+        cache.prune_source(Source::Cloud)?;
     }
     sync.wake();
     Ok(accounts)
@@ -132,16 +133,18 @@ pub async fn test_and_connect_cloud_mail(
 pub fn disconnect_cloud_mail(
     app: AppHandle,
     store: State<'_, Store>,
+    http: State<'_, Http>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
+    cache.prune_source(Source::Cloud)?;
     store.update(|s| {
         s.cloud_mail = None;
         s.cloud_epoch += 1;
         Ok(())
     })?;
-    cache.prune_source(Source::Cloud);
+    http.clear_backoff(RateSlot::Cloud);
     notifier.clear(&app);
     sync.wake();
     Ok(())
@@ -162,21 +165,29 @@ pub async fn test_and_connect_temp_mail(
     let epoch = prev_cfg.temp_epoch;
     let prev_owner = prev_cfg.temp_owner();
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
+    http.clear_backoff(RateSlot::Temp);
     let caps = temp_mail::probe(&http, &url, &site_password).await?;
     let next_owner = store.update(|s| {
         if s.temp_epoch != epoch {
             return Err(CHANGED.into());
         }
-        let mailboxes = s
+        let mut mailboxes = s
             .temp_mail
             .take()
             .filter(|t| t.url == url)
             .map(|t| t.mailboxes)
             .unwrap_or_default();
+        // When updating a rotated site password on the same origin, clear stale invalid flags
+        // so retained mailboxes with readable JWTs are re-verified cleanly.
+        for b in &mut mailboxes {
+            if !b.jwt_field.has_decrypt_error() {
+                b.info.invalid = false;
+            }
+        }
         s.temp_mail = Some(Temp {
             url,
             label,
-            site_password,
+            site_password_field: SecretField::from_plain(site_password),
             caps: caps.clone(),
             mailboxes,
         });
@@ -184,7 +195,7 @@ pub async fn test_and_connect_temp_mail(
         Ok(s.temp_owner())
     })?;
     if prev_owner != next_owner {
-        cache.prune_source(Source::Temp);
+        cache.prune_source(Source::Temp)?;
     }
     sync.wake();
     Ok(caps)
@@ -194,16 +205,18 @@ pub async fn test_and_connect_temp_mail(
 pub fn disconnect_temp_mail(
     app: AppHandle,
     store: State<'_, Store>,
+    http: State<'_, Http>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
+    cache.prune_source(Source::Temp)?;
     store.update(|s| {
         s.temp_mail = None;
         s.temp_epoch += 1;
         Ok(())
     })?;
-    cache.prune_source(Source::Temp);
+    http.clear_backoff(RateSlot::Temp);
     notifier.clear(&app);
     sync.wake();
     Ok(())
@@ -213,11 +226,11 @@ pub fn disconnect_temp_mail(
 pub fn clear_all_local_data(
     app: AppHandle,
     store: State<'_, Store>,
+    http: State<'_, Http>,
     notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
-    // Clear offline cache first and propagate failure instead of silently ignoring it.
     cache.clear()?;
     let _ = app.autolaunch().disable();
     store.update(|s| {
@@ -228,6 +241,8 @@ pub fn clear_all_local_data(
         };
         Ok(())
     })?;
+    http.clear_backoff(RateSlot::Cloud);
+    http.clear_backoff(RateSlot::Temp);
     tray::set_dnd_checked(&app, false);
     crate::apply_global_shortcut(&app, true, &sync, false);
     let _ = app.emit("app:dnd", false);
@@ -257,7 +272,7 @@ pub async fn fetch_unified_inbox(
     let is_primary_inbox = cloud_cursor_id.unwrap_or(0) == 0
         && cloud_type.unwrap_or(0) == 0
         && search.trim().is_empty()
-        && matches!(scope_ref, None | Some("all"))
+        && cloud_account_id.is_none()
         && temp_address.is_none();
 
     let fetched = inbox::fetch(
@@ -273,7 +288,6 @@ pub async fn fetch_unified_inbox(
     .await?;
 
     let out = fetched.inbox;
-    let cfg = store.read();
     let cloud_err = out
         .errors
         .iter()
@@ -285,11 +299,39 @@ pub async fn fetch_unified_inbox(
         .find(|e| e.source == Source::Temp)
         .map(|e| e.message.clone());
 
+    // Atomically verify connection epochs under Store's lock before committing cache or sync status,
+    // preventing an in-flight response from contaminating a newly switched account's cache.
+    let (dnd, still_current) = store.with_lock(|cur| {
+        let cloud_same = cur.cloud_epoch == fetched.cloud_epoch;
+        let temp_same = cur.temp_epoch == fetched.temp_epoch;
+        if !cloud_same || !temp_same {
+            return (cur.prefs.dnd, false);
+        }
+        if is_primary_inbox {
+            let keep_existing_cloud = !fetched.cloud_fetched || cloud_err.is_some();
+            let keep_existing_temp = !fetched.temp_fetched || temp_err.is_some();
+            let _ = cache.replace_primary(
+                &out.mails,
+                &out.cloud_accounts,
+                keep_existing_cloud,
+                keep_existing_temp,
+                fetched.cloud_owner.as_deref(),
+                fetched.temp_owner.as_deref(),
+                !cur.prefs.temp_session_only_cache,
+            );
+        }
+        (cur.prefs.dnd, true)
+    });
+
+    if !still_current {
+        return Err(CHANGED.into());
+    }
+
     sync.record_foreground_result(
         &app,
-        cfg.prefs.dnd,
+        dnd,
         if fetched.cloud_fetched {
-            Some(match cloud_err.clone() {
+            Some(match cloud_err {
                 Some(e) => Err(e),
                 None => Ok(()),
             })
@@ -297,7 +339,7 @@ pub async fn fetch_unified_inbox(
             None
         },
         if fetched.temp_fetched {
-            Some(match temp_err.clone() {
+            Some(match temp_err {
                 Some(e) => Err(e),
                 None => Ok(()),
             })
@@ -306,28 +348,22 @@ pub async fn fetch_unified_inbox(
         },
     );
 
-    notifier.seed(&app, &out.mails, is_primary_inbox);
-    if is_primary_inbox && cloud_account_id.is_none() {
-        cache.replace_primary(
-            &out.mails,
-            &out.cloud_accounts,
-            cloud_err.is_some(),
-            temp_err.is_some(),
-            cfg.cloud_owner().as_deref(),
-            cfg.temp_owner().as_deref(),
-            !cfg.prefs.temp_session_only_cache,
-        );
-    }
+    notifier.seed(&app, &out.mails, is_primary_inbox && matches!(scope_ref, None | Some("all")));
     Ok(out)
 }
 
 #[tauri::command]
-pub fn get_cached_inbox(store: State<'_, Store>, cache: State<'_, MailCache>) -> CachedInbox {
+pub fn get_cached_inbox(
+    store: State<'_, Store>,
+    cache: State<'_, MailCache>,
+    include_mails: bool,
+) -> CachedInbox {
     let cfg = store.read();
     cache.snapshot_for(
         cfg.cloud_owner().as_deref(),
         cfg.temp_owner().as_deref(),
         !cfg.prefs.temp_session_only_cache,
+        include_mails,
     )
 }
 
@@ -421,7 +457,7 @@ pub async fn delete_temp_mailbox(
 ) -> Reply<()> {
     let c = store.read();
     let t = temp(&c)?;
-    let jwt = t.mailbox(&address)?.jwt.clone();
+    let jwt = t.mailbox(&address)?.jwt().to_owned();
     if !local_only {
         temp_mail::destroy(&http, t, &address).await?;
     }
@@ -433,10 +469,10 @@ pub async fn delete_temp_mailbox(
             .as_mut()
             .ok_or(CHANGED)?
             .mailboxes
-            .retain(|b| b.info.address != address || b.jwt != jwt);
+            .retain(|b| b.info.address != address || b.jwt() != jwt);
         Ok(())
     })?;
-    cache.prune_temp_address(&address);
+    cache.prune_temp_address(&address)?;
     sync.wake();
     Ok(())
 }
@@ -448,8 +484,12 @@ pub fn copy_temp_mailbox_jwt(
     address: String,
 ) -> Reply<()> {
     let c = store.read();
+    let mb = temp(&c)?.mailbox(&address)?;
+    if let Some(err) = mb.jwt_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
     app.clipboard()
-        .write_secret(temp(&c)?.mailbox(&address)?.jwt.clone())
+        .write_secret(mb.jwt().to_owned())
         .map_err(|_| "写入安全剪贴板失败".into())
 }
 
@@ -551,8 +591,12 @@ pub async fn send_cloud_email(
 }
 
 #[tauri::command]
-pub fn get_sync_status(store: State<'_, Store>, sync: State<'_, SyncHandle>) -> SyncStatus {
-    sync.snapshot(store.read().prefs.dnd)
+pub fn get_sync_status(
+    store: State<'_, Store>,
+    http: State<'_, Http>,
+    sync: State<'_, SyncHandle>,
+) -> SyncStatus {
+    sync.snapshot(store.read().prefs.dnd, &http)
 }
 
 #[tauri::command]

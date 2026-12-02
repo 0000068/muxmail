@@ -1,6 +1,6 @@
 use super::{items, string, timestamp, Attachment, Source, UnifiedMail};
 use crate::{
-    config::{BoxInfo, Capabilities, Mailbox, Temp},
+    config::{BoxInfo, Capabilities, Mailbox, SecretField, Temp},
     http::{self, Auth, Http},
 };
 use reqwest::{Method, StatusCode};
@@ -36,6 +36,35 @@ pub async fn probe(http: &Http, base: &str, password: &str) -> Result<Capabiliti
     Ok(site.caps)
 }
 
+/// Shared 401 classifier for both read (`/api/parsed_mails`) and destroy (`/api/delete_address`).
+/// Prioritizes upstream `ErrorCode.AUTH_SITE_PASSWORD_INVALID` before probing `/open_api/settings`.
+enum Temp401 {
+    SitePassword,
+    AddressJwt,
+    ProbeFailed(String),
+}
+
+async fn classify_401(http: &Http, url: &str, password: &str, body: &str) -> Temp401 {
+    if let Ok(val) = serde_json::from_str::<Value>(body) {
+        if val["code"].as_str() == Some("AUTH_SITE_PASSWORD_INVALID") {
+            return Temp401::SitePassword;
+        }
+    }
+    let lower = body.to_ascii_lowercase();
+    if lower.contains("auth_site_password_invalid")
+        || lower.contains("custom auth")
+        || lower.contains("x-custom-auth")
+        || lower.contains("need auth")
+    {
+        return Temp401::SitePassword;
+    }
+    match probe(http, url, password).await {
+        Ok(_) => Temp401::AddressJwt,
+        Err(e) if e.contains("401") || e.contains("密码") => Temp401::SitePassword,
+        Err(e) => Temp401::ProbeFailed(e),
+    }
+}
+
 fn mailbox(address: String, jwt: String, send_balance: i64) -> Result<Mailbox, String> {
     if !address.contains('@') || jwt.trim().is_empty() {
         return Err("站点返回的邮箱或凭证为空".into());
@@ -51,7 +80,7 @@ fn mailbox(address: String, jwt: String, send_balance: i64) -> Result<Mailbox, S
             send_balance,
             invalid: false,
         },
-        jwt,
+        jwt_field: SecretField::from_plain(jwt),
     })
 }
 
@@ -62,6 +91,9 @@ pub async fn create(
     domain: Option<String>,
     random: bool,
 ) -> Result<Mailbox, String> {
+    if let Some(err) = t.site_password_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
     if !t.caps.enable_user_create_email {
         return Err("当前临时邮局未开启建号权限".into());
     }
@@ -97,7 +129,7 @@ pub async fn create(
             Method::POST,
             &t.url,
             "/api/new_address",
-            Auth::Temp(&t.site_password, None),
+            Auth::Temp(t.site_password(), None),
             &[],
             Some(body),
         )
@@ -112,12 +144,15 @@ pub async fn create(
 }
 
 pub async fn import(http: &Http, t: &Temp, jwt: String) -> Result<Mailbox, String> {
+    if let Some(err) = t.site_password_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
     let row: Value = http::json(
         http.send(
             Method::GET,
             &t.url,
             "/api/settings",
-            Auth::Temp(&t.site_password, Some(&jwt)),
+            Auth::Temp(t.site_password(), Some(&jwt)),
             &[],
             None,
         )
@@ -132,22 +167,35 @@ pub async fn import(http: &Http, t: &Temp, jwt: String) -> Result<Mailbox, Strin
 }
 
 pub enum BoxPage {
-    Invalid,
+    InvalidJwt,
+    SiteAuthFailed(String),
     Mails(Vec<UnifiedMail>),
 }
+
 pub async fn page(http: &Http, url: &str, password: &str, b: &Mailbox) -> Result<BoxPage, String> {
+    if let Some(err) = b.jwt_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
     let res = http
         .send(
             Method::GET,
             url,
             "/api/parsed_mails",
-            Auth::Temp(password, Some(&b.jwt)),
+            Auth::Temp(password, Some(b.jwt())),
             &[("limit", "30".into()), ("offset", "0".into())],
             None,
         )
         .await?;
     if res.status() == StatusCode::UNAUTHORIZED {
-        return Ok(BoxPage::Invalid);
+        let body = res.text().await.unwrap_or_default();
+        return match classify_401(http, url, password, &body).await {
+            Temp401::SitePassword => Ok(BoxPage::SiteAuthFailed(
+                "临时邮局站点访问密码错误或已轮换，请在设置中更新密码（所有本地邮箱凭证均已保留）"
+                    .into(),
+            )),
+            Temp401::AddressJwt => Ok(BoxPage::InvalidJwt),
+            Temp401::ProbeFailed(err) => Err(format!("临时邮局鉴权核验失败：{err}")),
+        };
     }
     let rows: Value = http::json(res).await?;
     let mut mails = Vec::new();
@@ -207,7 +255,14 @@ pub async fn change(
     id: i64,
     delete: bool,
 ) -> Result<(), String> {
-    let auth = Auth::Temp(&t.site_password, Some(&t.mailbox(address)?.jwt));
+    if let Some(err) = t.site_password_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
+    let mb = t.mailbox(address)?;
+    if let Some(err) = mb.jwt_field.decrypt_error() {
+        return Err(err.to_owned());
+    }
+    let auth = Auth::Temp(t.site_password(), Some(mb.jwt()));
     let (method, path, body) = if delete {
         (Method::DELETE, format!("/api/mails/{id}"), None)
     } else {
@@ -229,39 +284,55 @@ pub async fn change(
 }
 
 pub async fn destroy(http: &Http, t: &Temp, address: &str) -> Result<(), String> {
+    if let Some(err) = t.site_password_field.decrypt_error() {
+        return Err(format!("SITE_AUTH: {err}"));
+    }
+    let mb = t.mailbox(address)?;
+    if let Some(err) = mb.jwt_field.decrypt_error() {
+        return Err(format!("JWT_AUTH: {err}"));
+    }
     let res = http
         .send(
             Method::DELETE,
             &t.url,
             "/api/delete_address",
-            Auth::Temp(&t.site_password, Some(&t.mailbox(address)?.jwt)),
+            Auth::Temp(t.site_password(), Some(mb.jwt())),
             &[],
             None,
         )
         .await?;
     let status = res.status();
-    if status.is_success() || status == StatusCode::NOT_FOUND {
-        return Ok(());
+    if status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        let parsed: Option<Value> = serde_json::from_str(&body).ok();
+        if parsed.as_ref().and_then(|v| v["success"].as_bool()) == Some(true) {
+            return Ok(());
+        }
+        return Err(
+            "服务端未返回明确销毁确认（success != true），已保留本地凭证。可稍后重试，或选择「仅从本机移除」。"
+                .into(),
+        );
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Err(
+            "销毁接口返回 404（实例路由异常或地址状态不明），已保留本地凭证。确认无需保留时请选择「仅从本机移除」。"
+                .into(),
+        );
     }
     if status == StatusCode::UNAUTHORIZED {
         let body = res.text().await.unwrap_or_default();
-        let lower = body.to_ascii_lowercase();
-        let looks_like_site_pwd = lower.contains("custom auth")
-            || lower.contains("x-custom-auth")
-            || lower.contains("password")
-            || lower.contains("need auth");
-        // Verify whether the site password itself is rejected before blaming the address JWT.
-        let site_rejected = if looks_like_site_pwd {
-            true
-        } else {
-            probe(http, &t.url, &t.site_password)
-                .await
-                .is_err_and(|e| e.contains("401") || e.contains("密码"))
-        };
-        return if site_rejected {
-            Err("SITE_AUTH: 临时邮局站点访问密码无效或已轮换，远端邮箱可能仍在收信，已保留本地凭证。请先在设置中更新站点密码后再销毁。".into())
-        } else {
-            Err("JWT_AUTH: 该临时邮箱的地址凭证 (JWT) 未通过服务端校验，已保留本地凭证。可重新导入有效凭证，或右键选择「仅从本机移除」。".into())
+        return match classify_401(http, &t.url, t.site_password(), &body).await {
+            Temp401::SitePassword => Err(
+                "SITE_AUTH: 临时邮局站点访问密码无效或已轮换，远端邮箱可能仍在收信，已保留本地凭证。请先在设置中更新站点密码后再销毁。"
+                    .into(),
+            ),
+            Temp401::AddressJwt => Err(
+                "JWT_AUTH: 该临时邮箱的地址凭证 (JWT) 未通过服务端校验，已保留本地凭证。可重新导入有效凭证，或选择「仅从本机移除」。"
+                    .into(),
+            ),
+            Temp401::ProbeFailed(err) => Err(format!(
+                "无法确认远端鉴权状态（{err}），已保留本地凭证。请检查网络后重试，或选择「仅从本机移除」。"
+            )),
         };
     }
     http::success(res).await.map(|_| ())

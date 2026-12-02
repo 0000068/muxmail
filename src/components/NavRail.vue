@@ -16,6 +16,8 @@ import {
 } from "../stores/app";
 import Icon from "./Icon.vue";
 
+const props = defineProps<{ overlay?: boolean }>();
+
 const genRef = ref<HTMLElement>();
 const copiedBox = ref("");
 const genMenuStyle = ref<Record<string, string>>({});
@@ -113,7 +115,7 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
 <template>
   <aside
     class="nav-rail"
-    :class="{ collapsed: !s.sidebarOpen }"
+    :class="{ collapsed: !s.sidebarOpen, 'is-overlay': props.overlay }"
     aria-label="邮局导航"
   >
     <div class="nav-rail-inner">

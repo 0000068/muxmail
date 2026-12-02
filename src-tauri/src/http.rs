@@ -1,7 +1,10 @@
 use reqwest::{redirect, Client, Method, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 use url::Url;
 
 pub fn normalize_https_origin(raw: &str) -> Result<Url, String> {
@@ -70,12 +73,92 @@ pub fn build_allowed_wss_url(base: &str, path: &str) -> Result<(Url, String), St
     Ok((url, origin.origin().ascii_serialization()))
 }
 
+/// Parses RFC 9110 `Retry-After` header: either integer delta-seconds or IMF-fixdate HTTP-date
+/// (e.g. `Wed, 02 Dec 2026 05:30:00 GMT`).
+pub fn parse_retry_after_header(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if let Ok(secs) = trimmed.parse::<u64>() {
+        return Some(secs.clamp(5, 300));
+    }
+    let epoch_secs = parse_imf_fixdate_epoch(trimmed)?;
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let delta = epoch_secs.saturating_sub(now_secs);
+    Some(delta.clamp(5, 300))
+}
+
+fn parse_imf_fixdate_epoch(raw: &str) -> Option<u64> {
+    // Format: "Wed, 02 Dec 2026 05:30:00 GMT"
+    let after_comma = raw.split_once(',').map(|(_, rhs)| rhs).unwrap_or(raw).trim();
+    let mut parts = after_comma.split_whitespace();
+    let day: u64 = parts.next()?.parse().ok()?;
+    let mon_str = parts.next()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    let hms = parts.next()?;
+    let tz = parts.next()?;
+    if !tz.eq_ignore_ascii_case("GMT") && !tz.eq_ignore_ascii_case("UTC") {
+        return None;
+    }
+    let month: u64 = match mon_str.to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let mut tparts = hms.split(':');
+    let hour: u64 = tparts.next()?.parse().ok()?;
+    let min: u64 = tparts.next()?.parse().ok()?;
+    let sec: u64 = tparts.next()?.parse().ok()?;
+    if !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 || year < 1970 {
+        return None;
+    }
+    // Howard Hinnant civil-from-days inverse algorithm (days since 1970-01-01).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = month;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe as i64 - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64) * 86_400 + hour * 3600 + min * 60 + sec)
+}
+
+#[derive(Clone, Copy)]
+pub enum RateSlot {
+    Cloud,
+    Temp,
+}
+
+#[derive(Default)]
+struct RateGates {
+    cloud_until: Option<Instant>,
+    temp_until: Option<Instant>,
+}
+
 pub enum Auth<'a> {
     Cloud(Option<&'a str>),
     Temp(&'a str, Option<&'a str>),
 }
+
 #[derive(Clone)]
-pub struct Http(Client);
+pub struct Http {
+    client: Client,
+    gates: Arc<Mutex<RateGates>>,
+}
 
 impl Http {
     pub fn new() -> reqwest::Result<Self> {
@@ -96,7 +179,58 @@ impl Http {
                 }
             }))
             .build()
-            .map(Self)
+            .map(|client| Self {
+                client,
+                gates: Arc::new(Mutex::new(RateGates::default())),
+            })
+    }
+
+    pub fn remaining_backoff_secs(&self, slot: RateSlot) -> Option<u64> {
+        let now = Instant::now();
+        let mut g = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        let target = match slot {
+            RateSlot::Cloud => &mut g.cloud_until,
+            RateSlot::Temp => &mut g.temp_until,
+        };
+        if let Some(until) = *target {
+            if until > now {
+                return Some(until.saturating_duration_since(now).as_secs().max(1));
+            }
+            *target = None;
+        }
+        None
+    }
+
+    pub fn next_retry_epoch_ms(&self, slot: RateSlot) -> u64 {
+        let Some(secs) = self.remaining_backoff_secs(slot) else {
+            return 0;
+        };
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        now_ms.saturating_add(secs.saturating_mul(1000))
+    }
+
+    pub fn record_backoff(&self, slot: RateSlot, secs: u64) {
+        let clamped = secs.clamp(5, 300);
+        let until = Instant::now() + Duration::from_secs(clamped);
+        let mut g = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        let target = match slot {
+            RateSlot::Cloud => &mut g.cloud_until,
+            RateSlot::Temp => &mut g.temp_until,
+        };
+        if target.is_none_or(|old| until > old) {
+            *target = Some(until);
+        }
+    }
+
+    pub fn clear_backoff(&self, slot: RateSlot) {
+        let mut g = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        match slot {
+            RateSlot::Cloud => g.cloud_until = None,
+            RateSlot::Temp => g.temp_until = None,
+        }
     }
 
     pub async fn send(
@@ -108,8 +242,18 @@ impl Http {
         query: &[(&str, String)],
         body: Option<Value>,
     ) -> Result<Response, String> {
+        let slot = match auth {
+            Auth::Cloud(_) => RateSlot::Cloud,
+            Auth::Temp(_, _) => RateSlot::Temp,
+        };
+        // Enforce shared per-source 429 backoff on read/sync GET endpoints across WS, poll, and manual refresh.
+        if method == Method::GET {
+            if let Some(wait) = self.remaining_backoff_secs(slot) {
+                return Err(format!("429:{wait}：邮局限流退避中，请 {wait} 秒后重试"));
+            }
+        }
         let url = build_allowed_url(base, path)?;
-        let mut r = self.0.request(method, url).query(query);
+        let mut r = self.client.request(method, url).query(query);
         match auth {
             Auth::Cloud(token) => {
                 r = r.header("accept-language", "zh");
@@ -140,6 +284,15 @@ impl Http {
         if res.status().is_redirection() {
             return Err("已阻止跨源或过多的重定向".into());
         }
+        if res.status() == StatusCode::TOO_MANY_REQUESTS {
+            let wait = res
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(parse_retry_after_header)
+                .unwrap_or(30);
+            self.record_backoff(slot, wait);
+        }
         Ok(res)
     }
 }
@@ -157,9 +310,8 @@ pub async fn success(res: Response) -> Result<Response, String> {
             .headers()
             .get("retry-after")
             .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .unwrap_or(30)
-            .clamp(5, 300);
+            .and_then(parse_retry_after_header)
+            .unwrap_or(30);
         return Err(format!("429:{wait}：邮局限流，请 {wait} 秒后重试"));
     }
     let detail = limited(res, 4096).await.unwrap_or_default();

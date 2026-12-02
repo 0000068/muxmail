@@ -1,13 +1,14 @@
-const PREFIX: &str = "dpapi:";
+const LEGACY_PREFIX: &str = "dpapi:";
 
 pub fn is_supported() -> bool {
     cfg!(windows)
 }
 
-pub fn is_protected(value: &str) -> bool {
-    value.starts_with(PREFIX)
+pub fn strip_legacy_prefix(value: &str) -> Option<&str> {
+    value.strip_prefix(LEGACY_PREFIX)
 }
 
+#[cfg(windows)]
 fn b64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -198,18 +199,19 @@ mod win {
     }
 }
 
-pub fn protect(plain: &str) -> Result<String, String> {
-    if plain.is_empty() || is_protected(plain) {
-        return Ok(plain.to_owned());
+/// Always encrypts `plain` as raw plaintext bytes (even if it starts with `"dpapi:"`),
+/// returning the raw base64 DPAPI blob without ambiguous string prefixes.
+pub fn protect_plaintext(plain: &str) -> Result<String, String> {
+    if plain.is_empty() {
+        return Ok(String::new());
     }
     #[cfg(windows)]
     {
         let cipher = win::protect_bytes(plain.as_bytes())?;
-        let encoded = format!("{PREFIX}{}", b64_encode(&cipher));
-        // Round-trip verify decryption before replacing config on disk.
-        let check = unprotect(&encoded)?;
+        let encoded = b64_encode(&cipher);
+        let check = unprotect_b64(&encoded)?;
         if check != plain {
-            return Err("凭证加密校验不一致".into());
+            return Err("凭证加密回环校验不一致".into());
         }
         Ok(encoded)
     }
@@ -219,14 +221,13 @@ pub fn protect(plain: &str) -> Result<String, String> {
     }
 }
 
-pub fn unprotect(stored: &str) -> Result<String, String> {
-    if stored.is_empty() || !is_protected(stored) {
-        return Ok(stored.to_owned());
+pub fn unprotect_b64(encoded: &str) -> Result<String, String> {
+    if encoded.is_empty() {
+        return Ok(String::new());
     }
     #[cfg(windows)]
     {
-        let raw = &stored[PREFIX.len()..];
-        let cipher = b64_decode(raw)?;
+        let cipher = b64_decode(encoded)?;
         let plain = win::unprotect_bytes(&cipher)?;
         String::from_utf8(plain).map_err(|_| "解密后的凭证不是有效的 UTF-8 文本".into())
     }

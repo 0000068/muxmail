@@ -2,12 +2,14 @@ import { computed, reactive, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { api } from "../api/ipc";
 import { codeOf, keyOf, preview, sender } from "../mail-format";
+import { extractSanitizedPlainText } from "../safe-mail";
 import type {
   Account,
   ComposeDraft,
   FetchScope,
   Filter,
   GuideTab,
+  Inbox,
   Preferences,
   PublicConfig,
   SendEmailArgs,
@@ -19,10 +21,11 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.7.1";
+export const APP_VERSION = "1.8.0";
 
-const STARRED_STORAGE_KEY = "muxmail:starred:v2";
-const LEGACY_STARRED_KEY = "muxmail:starred:v1";
+const STARRED_STORAGE_KEY = "muxmail:starred:v3";
+const LEGACY_STARRED_V2_KEY = "muxmail:starred:v2";
+const LEGACY_STARRED_V1_KEY = "muxmail:starred:v1";
 const READER_MODE_STORAGE_KEY = "muxmail:reader-mode:v1";
 
 function loadReaderMode(): "chat" | "single" {
@@ -53,11 +56,44 @@ function loadStarredStore(): Record<string, string[]> {
         return parsed as Record<string, string[]>;
       }
     }
-    const legacy = localStorage.getItem(LEGACY_STARRED_KEY);
-    if (legacy) {
-      const arr = JSON.parse(legacy);
+    const v2 = localStorage.getItem(LEGACY_STARRED_V2_KEY);
+    if (v2) {
+      const parsed = JSON.parse(v2);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const migrated: Record<string, string[]> = {};
+        for (const [k, keys] of Object.entries(parsed)) {
+          if (!Array.isArray(keys)) continue;
+          const clean = keys.filter((x): x is string => typeof x === "string");
+          const [cloudPart, tempPart] = k.split("::");
+          if (cloudPart) {
+            const cKeys = clean.filter((x) => x.startsWith('["cloud",'));
+            if (cKeys.length) {
+              migrated[`cloud:${cloudPart}`] = [
+                ...(migrated[`cloud:${cloudPart}`] ?? []),
+                ...cKeys,
+              ];
+            }
+          }
+          if (tempPart) {
+            const tKeys = clean.filter((x) => x.startsWith('["temp",'));
+            if (tKeys.length) {
+              migrated[`temp:${tempPart}`] = [
+                ...(migrated[`temp:${tempPart}`] ?? []),
+                ...tKeys,
+              ];
+            }
+          }
+        }
+        return migrated;
+      }
+    }
+    const v1 = localStorage.getItem(LEGACY_STARRED_V1_KEY);
+    if (v1) {
+      const arr = JSON.parse(v1);
       if (Array.isArray(arr)) {
-        return { _legacy: arr.filter((x): x is string => typeof x === "string") };
+        return {
+          _legacy: arr.filter((x): x is string => typeof x === "string"),
+        };
       }
     }
   } catch {
@@ -69,7 +105,8 @@ function loadStarredStore(): Record<string, string[]> {
 function saveStarredStore(map: Record<string, string[]>) {
   try {
     localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(map));
-    localStorage.removeItem(LEGACY_STARRED_KEY);
+    localStorage.removeItem(LEGACY_STARRED_V2_KEY);
+    localStorage.removeItem(LEGACY_STARRED_V1_KEY);
   } catch {
     // Ignore storage quota issues.
   }
@@ -91,6 +128,8 @@ const defaults: PublicConfig = {
   configPath: "",
   needsOnboarding: true,
   secretsProtected: false,
+  cloudDecryptError: null,
+  tempDecryptError: null,
   cloudMail: null,
   tempMail: null,
 };
@@ -99,10 +138,13 @@ const defaultSyncStatus: SyncStatus = {
   cloudMode: "idle",
   cloudDetail: "",
   cloudLastOkMs: 0,
+  cloudWsAliveMs: 0,
   cloudLastError: "",
+  cloudNextRetryMs: 0,
   tempMode: "idle",
   tempLastOkMs: 0,
   tempLastError: "",
+  tempNextRetryMs: 0,
   shortcutRegistered: true,
   dnd: false,
 };
@@ -127,6 +169,7 @@ export const s = reactive({
   mails: [] as UnifiedMail[],
   inboxPool: [] as UnifiedMail[],
   sentPool: [] as UnifiedMail[],
+  starredPool: [] as UnifiedMail[],
   readerMode: loadReaderMode(),
   accounts: [] as Account[],
   errors: [] as ServiceError[],
@@ -140,10 +183,13 @@ export const s = reactive({
   sortAsc: false,
   lastSyncedAt: 0,
   initialSyncDone: false,
+  loadingCloud: false,
+  loadingTemp: false,
   batchMode: false,
   checkedKeys: [] as string[],
   starredKeys: [] as string[],
   quickDrafts: {} as Record<string, string>,
+  quickDraftRevs: {} as Record<string, number>,
   uncertainSend: "" as string,
   batchBusy: false,
   selected: "",
@@ -166,6 +212,7 @@ export const s = reactive({
   menu: false,
   boxDialog: "" as "" | "create" | "import",
   compose: null as ComposeDraft | null,
+  composeMinimized: false,
   checkingUpdate: false,
   installingUpdate: false,
   updateInfo: null as UpdateInfo | null,
@@ -185,12 +232,18 @@ let generation = 0,
   lastSentFetchAt = 0,
   timer: ReturnType<typeof setTimeout>;
 
-export function ownerScopeKey(): string {
-  const c = s.cfg.cloudMail
-    ? `${s.cfg.cloudMail.url.toLowerCase()}|${s.cfg.cloudMail.email.toLowerCase()}`
+export function cloudOwnerKey(): string {
+  return s.cfg.cloudMail
+    ? `cloud:${s.cfg.cloudMail.url.toLowerCase()}|${s.cfg.cloudMail.email.toLowerCase()}`
     : "";
-  const t = s.cfg.tempMail ? s.cfg.tempMail.url.toLowerCase() : "";
-  return `${c}::${t}` || "_none";
+}
+
+export function tempOwnerKey(): string {
+  return s.cfg.tempMail ? `temp:${s.cfg.tempMail.url.toLowerCase()}` : "";
+}
+
+export function ownerScopeKey(): string {
+  return `${cloudOwnerKey()}::${tempOwnerKey()}` || "_none";
 }
 
 function listScopeKey(): string {
@@ -198,19 +251,65 @@ function listScopeKey(): string {
 }
 
 function syncStarredForOwner() {
-  const owner = ownerScopeKey();
-  if (starredStore[owner]) {
-    s.starredKeys = [...starredStore[owner]];
-    return;
-  }
-  if (starredStore._legacy && owner !== "_none") {
-    starredStore[owner] = [...starredStore._legacy];
+  const cKey = cloudOwnerKey();
+  const tKey = tempOwnerKey();
+  if (starredStore._legacy && (cKey || tKey)) {
+    const leg = starredStore._legacy;
+    if (cKey) {
+      const cStars = leg.filter((x) => x.startsWith('["cloud",'));
+      if (cStars.length) starredStore[cKey] = [...new Set([...(starredStore[cKey] ?? []), ...cStars])];
+    }
+    if (tKey) {
+      const tStars = leg.filter((x) => x.startsWith('["temp",'));
+      if (tStars.length) starredStore[tKey] = [...new Set([...(starredStore[tKey] ?? []), ...tStars])];
+    }
     delete starredStore._legacy;
     saveStarredStore(starredStore);
-    s.starredKeys = [...starredStore[owner]];
-    return;
   }
-  s.starredKeys = [];
+  const combined = new Set<string>();
+  if (cKey) {
+    for (const k of starredStore[cKey] ?? []) combined.add(k);
+  }
+  if (tKey) {
+    for (const k of starredStore[tKey] ?? []) combined.add(k);
+  }
+  s.starredKeys = [...combined];
+  s.starredPool = s.starredPool.filter((m) => combined.has(keyOf(m)));
+}
+
+function upsertStarredSnapshots(items: UnifiedMail[]) {
+  if (!s.starredKeys.length || !items.length) return;
+  const starSet = new Set(s.starredKeys);
+  const map = new Map<string, UnifiedMail>();
+  for (const m of s.starredPool) {
+    if (starSet.has(keyOf(m))) map.set(keyOf(m), m);
+  }
+  let changed = false;
+  for (const m of items) {
+    const k = keyOf(m);
+    if (starSet.has(k)) {
+      map.set(k, m);
+      changed = true;
+    }
+  }
+  if (changed) {
+    s.starredPool = [...map.values()].sort(
+      (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+    );
+  }
+}
+
+export function setQuickDraft(draftKey: string, val: string) {
+  if (!draftKey) return;
+  s.quickDraftRevs[draftKey] = (s.quickDraftRevs[draftKey] ?? 0) + 1;
+  if (!val) delete s.quickDrafts[draftKey];
+  else s.quickDrafts[draftKey] = val;
+}
+
+export function clearQuickDraftIfUnchanged(draftKey: string, expectedRev: number) {
+  if ((s.quickDraftRevs[draftKey] ?? 0) === expectedRev) {
+    delete s.quickDrafts[draftKey];
+  }
 }
 
 export function selectMail(mail: UnifiedMail | null) {
@@ -299,12 +398,13 @@ export async function loadSyncStatus() {
   }
 }
 
+// Lightweight stats query: passes includeMails=false so Rust never clones/serializes 200 mail bodies!
 export async function refreshCacheStats() {
   if (!isTauri()) return;
   try {
-    const cached = await api.cachedInbox();
+    const cached = await api.cachedInbox(false);
     s.cacheBytes = cached.cacheBytes;
-    s.cacheCount = cached.mails.length;
+    s.cacheCount = cached.mailCount ?? cached.mails.length;
     s.cacheUpdatedAt = cached.updatedAtMs;
   } catch {
     // Ignore transient read issues.
@@ -314,15 +414,16 @@ export async function refreshCacheStats() {
 async function hydrateFromCache() {
   if (!isTauri()) return;
   try {
-    const cached = await api.cachedInbox();
+    const cached = await api.cachedInbox(true);
     s.cacheBytes = cached.cacheBytes;
-    s.cacheCount = cached.mails.length;
+    s.cacheCount = cached.mailCount ?? cached.mails.length;
     s.cacheUpdatedAt = cached.updatedAtMs;
     if (cached.mails.length && !s.mails.length) {
       s.mails = cached.mails;
       s.inboxPool = cached.mails;
       s.accounts = cached.cloudAccounts;
       s.usingCache = true;
+      upsertStarredSnapshots(cached.mails);
     }
   } catch {
     // Non-fatal: live fetch will still run immediately.
@@ -413,15 +514,19 @@ export async function init() {
 export function resetList() {
   ++generation;
   s.loading = false;
+  s.loadingCloud = false;
+  s.loadingTemp = false;
   s.usingCache = false;
   s.initialSyncDone = false;
   s.mails = [];
   s.inboxPool = [];
   s.sentPool = [];
+  s.starredPool = [];
   lastSentFetchAt = 0;
   s.selected = "";
   s.activeMail = null;
   s.quickDrafts = {};
+  s.quickDraftRevs = {};
   s.uncertainSend = "";
   s.errors = [];
   s.accounts = [];
@@ -436,7 +541,8 @@ export function resetList() {
   s.batchMode = false;
   s.checkedKeys = [];
   localRead.clear();
-  for (const k of Object.keys(lastSelectedByScope)) delete lastSelectedByScope[k];
+  for (const k of Object.keys(lastSelectedByScope))
+    delete lastSelectedByScope[k];
   searchSeed = [];
 }
 
@@ -452,6 +558,7 @@ export async function connectionChanged() {
     s.settings = false;
     s.menu = false;
     s.compose = null;
+    s.composeMinimized = false;
     starredStore = {};
     saveStarredStore({});
     s.starredKeys = [];
@@ -470,13 +577,183 @@ function currentFetchScope(append: boolean): FetchScope {
   return "all";
 }
 
+function applyInboxPayload(
+  res: Inbox,
+  scope: FetchScope,
+  append: boolean,
+  tempAddr: string | null,
+) {
+  if (scope === "all") {
+    s.errors = res.errors;
+  } else {
+    s.errors = [
+      ...s.errors.filter((e) => e.source !== scope),
+      ...res.errors,
+    ];
+  }
+
+  const cloudFailed =
+    scope !== "temp" && res.errors.some((e) => e.source === "cloud");
+  const tempFailed =
+    scope !== "cloud" && res.errors.some((e) => e.source === "temp");
+
+  const rows = new Map<string, UnifiedMail>();
+  if (s.serverSearch) for (const m of searchSeed) rows.set(keyOf(m), m);
+  for (const m of s.mails) {
+    const keep =
+      (append && m.source === "cloud") ||
+      (scope === "cloud" && m.source === "temp") ||
+      (scope === "temp" && m.source === "cloud") ||
+      (scope === "temp" &&
+        tempAddr &&
+        m.source === "temp" &&
+        m.tempAddress !== tempAddr) ||
+      (m.source === "cloud" && cloudFailed) ||
+      (m.source === "temp" && tempFailed);
+    if (keep) rows.set(keyOf(m), m);
+  }
+  for (const m of res.mails) {
+    if (localRead.has(keyOf(m))) m.unread = false;
+    rows.set(keyOf(m), m);
+  }
+  s.mails = [...rows.values()].sort(
+    (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+  );
+  if (s.kind === 1 && s.filter === "cloud") {
+    mergePool(
+      "sent",
+      res.mails.filter((m) => m.source === "cloud"),
+    );
+  } else {
+    mergePool("inbox", s.mails);
+  }
+  upsertStarredSnapshots(res.mails);
+
+  if (s.activeMail) {
+    const updated = s.mails.find((x) => keyOf(x) === keyOf(s.activeMail!));
+    if (updated) s.activeMail = updated;
+  } else {
+    const remembered = lastSelectedByScope[listScopeKey()];
+    if (remembered) {
+      const hit = visible.value.find((x) => keyOf(x) === remembered);
+      if (hit) {
+        s.selected = remembered;
+        s.activeMail = hit;
+      }
+    }
+  }
+
+  if (scope !== "temp" && (!append || !cloudFailed)) {
+    if (!cloudFailed && res.cloudAccounts.length) {
+      s.accounts = res.cloudAccounts;
+    }
+    s.cursor = res.cloudCursorId;
+    s.more = res.cloudHasMore;
+    s.total = res.cloudTotal;
+  }
+  if (s.cfg.tempMail && res.tempMailboxes.length) {
+    s.cfg.tempMail.mailboxes = res.tempMailboxes;
+  }
+  return { cloudFailed, tempFailed };
+}
+
 export async function refresh(append = false, forcedScope?: FetchScope) {
   const ticket = ++generation;
   const scope = forcedScope ?? currentFetchScope(append);
-  const tempAddr =
-    scope === "temp" && s.address ? s.address : null;
+  const tempAddr = scope === "temp" && s.address ? s.address : null;
+
+  // Progressive fast-source rendering: when fetching unified inbox ("all") with BOTH sources connected,
+  // fire Cloud and Temp concurrently so whichever source finishes first paints immediately!
+  const progressiveSplit =
+    scope === "all" &&
+    !append &&
+    !s.serverSearch &&
+    s.kind === 0 &&
+    Boolean(s.cfg.cloudMail) &&
+    Boolean(s.cfg.tempMail);
+
   s.loading = true;
+  s.loadingCloud = scope !== "temp" && Boolean(s.cfg.cloudMail);
+  s.loadingTemp =
+    scope !== "cloud" &&
+    s.kind === 0 &&
+    !append &&
+    Boolean(s.cfg.tempMail);
+
   try {
+    if (progressiveSplit) {
+      let cloudFailed = false;
+      let tempFailed = false;
+
+      const runCloud = async () => {
+        try {
+          const res = await api.inbox({
+            cloudAccountId: null,
+            cloudType: 0,
+            cloudCursorId: 0,
+            searchText: "",
+            scope: "cloud",
+            tempAddress: null,
+          });
+          if (ticket !== generation) return;
+          const r = applyInboxPayload(res, "cloud", false, null);
+          cloudFailed = r.cloudFailed;
+          s.initialSyncDone = true;
+          if (!cloudFailed) {
+            s.usingCache = false;
+            s.lastSyncedAt = Date.now();
+          }
+        } catch (e) {
+          if (ticket !== generation) return;
+          cloudFailed = true;
+          s.errors = [
+            ...s.errors.filter((x) => x.source !== "cloud"),
+            { source: "cloud", address: null, message: String(e) },
+          ];
+        } finally {
+          if (ticket === generation) s.loadingCloud = false;
+        }
+      };
+
+      const runTemp = async () => {
+        try {
+          const res = await api.inbox({
+            cloudAccountId: null,
+            cloudType: 0,
+            cloudCursorId: 0,
+            searchText: "",
+            scope: "temp",
+            tempAddress: null,
+          });
+          if (ticket !== generation) return;
+          const r = applyInboxPayload(res, "temp", false, null);
+          tempFailed = r.tempFailed;
+          s.initialSyncDone = true;
+          if (!tempFailed) {
+            s.usingCache = false;
+            s.lastSyncedAt = Date.now();
+          }
+        } catch (e) {
+          if (ticket !== generation) return;
+          tempFailed = true;
+          s.errors = [
+            ...s.errors.filter((x) => x.source !== "temp"),
+            { source: "temp", address: null, message: String(e) },
+          ];
+        } finally {
+          if (ticket === generation) s.loadingTemp = false;
+        }
+      };
+
+      await Promise.all([runCloud(), runTemp()]);
+      if (ticket !== generation) return;
+      s.initialSyncDone = true;
+      s.usingCache = cloudFailed && tempFailed && s.mails.length > 0;
+      void refreshCacheStats();
+      if (s.cfg.cloudMail) void refreshSentHistory();
+      return;
+    }
+
     const res = await api.inbox({
       cloudAccountId: s.filter === "cloud" ? s.account : null,
       cloudType: s.filter === "cloud" ? s.kind : 0,
@@ -488,79 +765,22 @@ export async function refresh(append = false, forcedScope?: FetchScope) {
     if (ticket !== generation) return;
     s.initialSyncDone = true;
 
-    // Merge errors per fetched scope so retrying one source doesn't hide the other's real error.
-    if (scope === "all") {
-      s.errors = res.errors;
-    } else {
-      s.errors = [
-        ...s.errors.filter((e) => e.source !== scope),
-        ...res.errors,
-      ];
-    }
-
-    const cloudFailed = res.errors.some((e) => e.source === "cloud");
-    const tempFailed = res.errors.some((e) => e.source === "temp");
-    const allConnectedFailed =
-      scope === "all" &&
-      (!s.cfg.cloudMail || cloudFailed) &&
-      (!s.cfg.tempMail || tempFailed);
-
-    const rows = new Map<string, UnifiedMail>();
-    if (s.serverSearch) for (const m of searchSeed) rows.set(keyOf(m), m);
-    for (const m of s.mails) {
-      const keep =
-        (append && m.source === "cloud") ||
-        (scope === "cloud" && m.source === "temp") ||
-        (scope === "temp" && m.source === "cloud") ||
-        (scope === "temp" && tempAddr && m.source === "temp" && m.tempAddress !== tempAddr) ||
-        (m.source === "cloud" && cloudFailed) ||
-        (m.source === "temp" && tempFailed);
-      if (keep) rows.set(keyOf(m), m);
-    }
-    for (const m of res.mails) {
-      if (localRead.has(keyOf(m))) m.unread = false;
-      rows.set(keyOf(m), m);
-    }
-    s.mails = [...rows.values()].sort(
-      (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+    const { cloudFailed, tempFailed } = applyInboxPayload(
+      res,
+      scope,
+      append,
+      tempAddr,
     );
-    if (s.kind === 1 && s.filter === "cloud") {
-      mergePool(
-        "sent",
-        res.mails.filter((m) => m.source === "cloud"),
-      );
-    } else {
-      mergePool("inbox", s.mails);
-    }
-
-    // Refresh activeMail reference if updated in-place.
-    if (s.activeMail) {
-      const updated = s.mails.find((x) => keyOf(x) === keyOf(s.activeMail!));
-      if (updated) s.activeMail = updated;
-    } else {
-      const remembered = lastSelectedByScope[listScopeKey()];
-      if (remembered) {
-        const hit = visible.value.find((x) => keyOf(x) === remembered);
-        if (hit) {
-          s.selected = remembered;
-          s.activeMail = hit;
-        }
-      }
-    }
+    const allConnectedFailed =
+      (scope === "all" &&
+        (!s.cfg.cloudMail || cloudFailed) &&
+        (!s.cfg.tempMail || tempFailed)) ||
+      (scope === "cloud" && cloudFailed) ||
+      (scope === "temp" && tempFailed);
 
     s.usingCache = allConnectedFailed && s.mails.length > 0;
     if (!allConnectedFailed) s.lastSyncedAt = Date.now();
-    if (scope !== "temp" && (!append || !cloudFailed)) {
-      if (!cloudFailed && res.cloudAccounts.length) {
-        s.accounts = res.cloudAccounts;
-      }
-      s.cursor = res.cloudCursorId;
-      s.more = res.cloudHasMore;
-      s.total = res.cloudTotal;
-    }
-    if (s.cfg.tempMail && res.tempMailboxes.length) {
-      s.cfg.tempMail.mailboxes = res.tempMailboxes;
-    }
+
     if (
       !append &&
       !s.serverSearch &&
@@ -586,7 +806,11 @@ export async function refresh(append = false, forcedScope?: FetchScope) {
       notify(String(e), "error");
     }
   } finally {
-    if (ticket === generation) s.loading = false;
+    if (ticket === generation) {
+      s.loading = false;
+      s.loadingCloud = false;
+      s.loadingTemp = false;
+    }
   }
 }
 
@@ -617,6 +841,7 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
   mergePool("inbox", incoming);
+  upsertStarredSnapshots(incoming);
   s.usingCache = false;
   s.lastSyncedAt = Date.now();
   if (incoming.some((m) => m.source === "cloud")) {
@@ -625,13 +850,28 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
   void refreshCacheStats();
 }
 
+// Starred view aggregates from independent starredPool + all loaded pools so switching
+// from Temp to Starred NEVER hides starred Primary mails!
+const allKnownStarredMails = computed<UnifiedMail[]>(() => {
+  if (!s.starredKeys.length) return [];
+  const starSet = new Set(s.starredKeys);
+  const map = new Map<string, UnifiedMail>();
+  for (const src of [s.starredPool, s.inboxPool, s.sentPool, s.mails]) {
+    for (const m of src) {
+      const k = keyOf(m);
+      if (starSet.has(k)) map.set(k, m);
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
+  );
+});
+
 export const visible = computed(() => {
-  const starSet = s.filter === "starred" ? new Set(s.starredKeys) : null;
-  const list = s.mails.filter((m) => {
+  const baseList = s.filter === "starred" ? allKnownStarredMails.value : s.mails;
+  const list = baseList.filter((m) => {
     if (s.unreadOnly && !m.unread) return false;
-    if (starSet) {
-      if (!starSet.has(keyOf(m))) return false;
-    } else if (s.filter !== "all" && s.filter !== m.source) {
+    if (s.filter !== "starred" && s.filter !== "all" && s.filter !== m.source) {
       return false;
     }
     if (s.filter === "temp" && s.address && s.address !== m.tempAddress)
@@ -652,11 +892,7 @@ export const visible = computed(() => {
   return s.sortAsc ? [...list].reverse() : list;
 });
 
-export const starredCount = computed(() => {
-  if (!s.starredKeys.length) return 0;
-  const set = new Set(s.starredKeys);
-  return s.mails.reduce((n, m) => n + (set.has(keyOf(m)) ? 1 : 0), 0);
-});
+export const starredCount = computed(() => allKnownStarredMails.value.length);
 
 export function isStarred(m: UnifiedMail): boolean {
   return s.starredKeys.includes(keyOf(m));
@@ -664,16 +900,20 @@ export function isStarred(m: UnifiedMail): boolean {
 
 export function toggleStar(m: UnifiedMail) {
   const k = keyOf(m);
-  if (s.starredKeys.includes(k)) {
-    s.starredKeys = s.starredKeys.filter((x) => x !== k);
+  const srcOwner = m.source === "cloud" ? cloudOwnerKey() : tempOwnerKey();
+  if (!srcOwner) return;
+  const bucket = [...(starredStore[srcOwner] ?? [])];
+  if (bucket.includes(k)) {
+    starredStore[srcOwner] = bucket.filter((x) => x !== k);
+    s.starredPool = s.starredPool.filter((x) => keyOf(x) !== k);
     notify("已取消收藏");
   } else {
-    s.starredKeys = [k, ...s.starredKeys];
+    starredStore[srcOwner] = [k, ...bucket].slice(0, 500);
+    s.starredPool = [m, ...s.starredPool.filter((x) => keyOf(x) !== k)];
     notify("已加入收藏夹");
   }
-  const owner = ownerScopeKey();
-  starredStore[owner] = s.starredKeys.slice(0, 500);
   saveStarredStore(starredStore);
+  syncStarredForOwner();
 }
 
 export const visibleUnreadCount = computed(
@@ -710,10 +950,13 @@ function mergePool(target: "inbox" | "sent", items: UnifiedMail[]) {
   else s.inboxPool = sorted.slice(0, 260);
 }
 
-export async function refreshSentHistory(force = false) {
-  if (!isTauri() || !s.cfg.cloudMail) return;
+export async function refreshSentHistory(
+  force = false,
+  throwOnError = false,
+): Promise<boolean> {
+  if (!isTauri() || !s.cfg.cloudMail) return false;
   const now = Date.now();
-  if (!force && now - lastSentFetchAt < 30_000) return;
+  if (!force && now - lastSentFetchAt < 30_000) return true;
   lastSentFetchAt = now;
   try {
     const res = await api.inbox({
@@ -724,10 +967,17 @@ export async function refreshSentHistory(force = false) {
       scope: "cloud",
       tempAddress: null,
     });
+    const cloudErr = res.errors.find((e) => e.source === "cloud");
+    if (cloudErr) {
+      if (throwOnError) throw new Error(cloudErr.message);
+      return false;
+    }
     const sent = res.mails.filter((m) => m.source === "cloud");
     if (sent.length) mergePool("sent", sent);
-  } catch {
-    // Silent background enhancement for two-way conversation view.
+    return true;
+  } catch (e) {
+    if (throwOnError) throw e;
+    return false;
   }
 }
 
@@ -758,15 +1008,25 @@ export function peerAddressOf(m: UnifiedMail): string {
     : extractEmailAddr(m.senderAddress) || extractEmailAddr(m.recipient);
 }
 
+/**
+ * Returns a CONFIRMED own address belonging to this user's configured mailbox/aliases.
+ * Returns `""` when identity is ambiguous or missing so unknown-alias mails NEVER
+ * bleed into another alias's conversation thread.
+ */
 export function ownAddressOf(m: UnifiedMail): string {
   if (m.source === "temp") return (m.tempAddress || "").toLowerCase();
   if (m.accountId !== null) {
     const acc = s.accounts.find((a) => a.accountId === m.accountId);
     if (acc) return acc.email.toLowerCase();
   }
-  return isOutgoingMail(m)
+  const ownSet = new Set(s.accounts.map((a) => a.email.toLowerCase()));
+  const cand = isOutgoingMail(m)
     ? extractEmailAddr(m.senderAddress)
     : extractEmailAddr(m.recipient);
+  if (cand && (ownSet.size === 0 || ownSet.has(cand))) {
+    return cand;
+  }
+  return "";
 }
 
 export interface ThreadMessage {
@@ -774,7 +1034,8 @@ export interface ThreadMessage {
   direction: "in" | "out";
 }
 
-// Strict alias-scoped conversation thread: same peer AND same own alias never cross-contaminate.
+// Strict alias-scoped conversation thread: BOTH sides MUST have a confirmed, identical
+// own alias before grouping; mails with unknown identity stay safely isolated.
 export const conversationThread = computed<ThreadMessage[]>(() => {
   const cur = selected.value;
   if (!cur) return [];
@@ -784,6 +1045,9 @@ export const conversationThread = computed<ThreadMessage[]>(() => {
   }
   const peer = peerAddressOf(cur);
   const curOwn = ownAddressOf(cur);
+  if (!peer || !curOwn) {
+    return [{ mail: cur, direction: curDir }];
+  }
   const sentKeys = new Set(s.sentPool.map(keyOf));
   const map = new Map<string, ThreadMessage>();
 
@@ -801,8 +1065,8 @@ export const conversationThread = computed<ThreadMessage[]>(() => {
           extractEmailAddr(mail.recipient);
     const mailOwn = ownAddressOf(mail);
     if (k !== keyOf(cur)) {
-      if (!peer || mailPeer !== peer) return;
-      if (curOwn && mailOwn && mailOwn !== curOwn) return;
+      if (!mailPeer || mailPeer !== peer) return;
+      if (!mailOwn || mailOwn !== curOwn) return;
     }
     if (!map.has(k) || dir === "out") {
       map.set(k, { mail, direction: dir });
@@ -900,10 +1164,16 @@ export function filter(
   s.activeMail = hit;
 
   if (!s.onboarding) {
-    if (f === "starred" && s.mails.length) {
+    if (f === "starred") {
+      // Starred view renders immediately from allKnownStarredMails across all sources!
+      if (!s.inboxPool.length && !s.mails.length) void refresh();
       return;
     }
-    if (f === "temp" && address && s.mails.some((m) => m.tempAddress === address)) {
+    if (
+      f === "temp" &&
+      address &&
+      s.mails.some((m) => m.tempAddress === address)
+    ) {
       void refresh(false, "temp");
       return;
     }
@@ -987,13 +1257,25 @@ export function openCompose(preset?: Partial<ComposeDraft>) {
     s.settings = true;
     return;
   }
-  const fallbackAccount =
+  // If user has a minimized in-session draft and opens fresh compose without preset, resume it!
+  if (!preset && s.compose && s.composeMinimized) {
+    s.composeMinimized = false;
+    return;
+  }
+  // For fresh compose, only auto-select when user is scoped to an alias or has a single account;
+  // when multiple aliases exist in "all" view, require explicit selection to prevent sending from wrong alias.
+  const defaultAccount =
     preset?.accountId !== undefined
       ? preset.accountId
-      : s.account ?? s.accounts[0]?.accountId ?? null;
+      : s.account !== null
+        ? s.account
+        : s.accounts.length === 1
+          ? s.accounts[0].accountId
+          : null;
   s.menu = false;
+  s.composeMinimized = false;
   s.compose = {
-    accountId: fallbackAccount,
+    accountId: defaultAccount,
     sendType: preset?.sendType ?? "",
     replyEmailId: preset?.replyEmailId ?? null,
     to: preset?.to ?? "",
@@ -1001,22 +1283,41 @@ export function openCompose(preset?: Partial<ComposeDraft>) {
     bcc: preset?.bcc ?? "",
     subject: preset?.subject ?? "",
     text: preset?.text ?? "",
+    attachments: preset?.attachments ?? [],
+    forwardedAttachmentNote: preset?.forwardedAttachmentNote ?? "",
     dirty: false,
   };
 }
 
+export function minimizeCompose() {
+  if (!s.compose) return;
+  s.composeMinimized = true;
+}
+
+export function restoreCompose() {
+  if (!s.compose) return;
+  s.composeMinimized = false;
+}
+
 export function closeCompose(force = false) {
   if (!s.compose) return;
-  if (
-    !force &&
-    (s.compose.to.trim() || s.compose.subject.trim() || s.compose.text.trim())
-  ) {
+  const hasContent =
+    Boolean(s.compose.dirty) ||
+    Boolean(s.compose.to.trim()) ||
+    Boolean(s.compose.cc.trim()) ||
+    Boolean(s.compose.bcc.trim()) ||
+    Boolean(s.compose.subject.trim()) ||
+    Boolean(s.compose.text.trim()) ||
+    (s.compose.attachments?.length ?? 0) > 0;
+  if (!force && hasContent) {
     ask("放弃当前正在撰写的邮件草稿？", async () => {
       s.compose = null;
+      s.composeMinimized = false;
     });
     return;
   }
   s.compose = null;
+  s.composeMinimized = false;
 }
 
 export const requestCloseCompose = () => closeCompose(false);
@@ -1078,7 +1379,9 @@ export async function sendEmail(args: SendEmailArgs): Promise<SendResult> {
 export function ask(
   title: string,
   fn: () => Promise<void>,
-  opts?: Partial<Pick<ConfirmDialog, "confirmLabel" | "secondaryLabel" | "secondaryAction">>,
+  opts?: Partial<
+    Pick<ConfirmDialog, "confirmLabel" | "secondaryLabel" | "secondaryAction">
+  >,
 ) {
   s.menu = false;
   s.confirm = { title, action: fn, ...opts };
@@ -1159,7 +1462,18 @@ export function destroy(address: string, localOnly = false) {
           },
         );
       } else {
-        throw e;
+        ask(
+          msg,
+          async () => {
+            await api.destroy(address, true);
+            if (s.address === address) s.address = "";
+            if (s.activeMail?.tempAddress === address) selectMail(null);
+            await loadConfig();
+            await refresh(false, "temp");
+            notify("已从本机移除该临时邮箱");
+          },
+          { confirmLabel: "仅从本机移除" },
+        );
       }
     }
   });
@@ -1242,6 +1556,7 @@ export function remove(m: UnifiedMail) {
     s.mails = s.mails.filter((row) => keyOf(row) !== targetKey);
     s.inboxPool = s.inboxPool.filter((row) => keyOf(row) !== targetKey);
     s.sentPool = s.sentPool.filter((row) => keyOf(row) !== targetKey);
+    s.starredPool = s.starredPool.filter((row) => keyOf(row) !== targetKey);
     s.checkedKeys = s.checkedKeys.filter((k) => k !== targetKey);
     if (s.activeMail && keyOf(s.activeMail) === targetKey) {
       selectMail(nextRow);
@@ -1367,6 +1682,7 @@ export function batchDelete() {
           s.mails = s.mails.filter((r) => !removed.has(keyOf(r)));
           s.inboxPool = s.inboxPool.filter((r) => !removed.has(keyOf(r)));
           s.sentPool = s.sentPool.filter((r) => !removed.has(keyOf(r)));
+          s.starredPool = s.starredPool.filter((r) => !removed.has(keyOf(r)));
           if (
             removed.has(s.selected) ||
             (s.activeMail && removed.has(keyOf(s.activeMail)))
@@ -1389,7 +1705,7 @@ export function destroyAllTempMailboxes() {
   const boxes = [...(s.cfg.tempMail?.mailboxes ?? [])];
   if (!boxes.length || s.busy) return;
   ask(
-    `销毁全部 ${boxes.length} 个本地临时邮箱？仅服务端确认销毁的地址会移除本地凭证。`,
+    `销毁全部 ${boxes.length} 个本地临时邮箱？仅服务端返回明确销毁确认的地址会移除本地凭证。`,
     async () => {
       s.busy = true;
       try {
@@ -1430,6 +1746,9 @@ export function forwardMail(m: UnifiedMail) {
     : /^fwd:/i.test(cleanSubj)
       ? cleanSubj
       : `Fwd: ${cleanSubj}`;
+  // Extract FULL sanitized plain text from HTML-only emails instead of truncating to 200-char preview.
+  const fullBody =
+    m.text.trim() || extractSanitizedPlainText(m.html) || "";
   const header = [
     "",
     "---------- 转发邮件 ----------",
@@ -1438,10 +1757,21 @@ export function forwardMail(m: UnifiedMail) {
     m.date ? `时间: ${m.date}` : "",
     `主题: ${cleanSubj || "无主题"}`,
     "",
-    m.text || preview(m) || "",
+    fullBody,
   ]
     .filter((line, i) => i === 0 || i === 6 || line !== "")
     .join("\n");
+
+  const attCount = m.attachments?.length ?? 0;
+  const attNames = (m.attachments ?? [])
+    .slice(0, 3)
+    .map((a) => a.filename || "未命名附件")
+    .join("、");
+  const forwardedAttachmentNote =
+    attCount > 0
+      ? `原邮件包含 ${attCount} 个附件（${attNames}${attCount > 3 ? " 等" : ""}）。转发不会自动带入原附件，如需发出请手动添加。`
+      : "";
+
   openCompose({
     accountId: m.source === "cloud" ? m.accountId : null,
     sendType: "",
@@ -1449,5 +1779,6 @@ export function forwardMail(m: UnifiedMail) {
     to: "",
     subject,
     text: header,
+    forwardedAttachmentNote,
   });
 }

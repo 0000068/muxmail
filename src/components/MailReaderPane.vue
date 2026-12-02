@@ -13,6 +13,7 @@ import Icon from "./Icon.vue";
 import { api } from "../api/ipc";
 import {
   action,
+  clearQuickDraftIfUnchanged,
   conversationThread,
   copy,
   copyJwt,
@@ -26,6 +27,7 @@ import {
   notify,
   open,
   openCompose,
+  ownAddressOf,
   ownerScopeKey,
   peerAddressOf,
   remove,
@@ -33,6 +35,7 @@ import {
   selected as m,
   selectMail,
   sendEmail,
+  setQuickDraft,
   setReaderMode,
   toggleStar,
   visible,
@@ -43,13 +46,13 @@ import {
   formatBytes,
   keyedRows,
   keyOf,
-  preview,
   safeLink,
   sender,
   senderInitial,
   sourceLabel,
   timeOf,
 } from "../mail-format";
+import { extractSanitizedPlainText } from "../safe-mail";
 import type { UnifiedMail } from "../types/mail";
 
 const emit = defineEmits<{ shortcut: [event: KeyboardEvent] }>();
@@ -60,6 +63,7 @@ const forceLightPaper = ref(false);
 const copiedField = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
 const chatScroll = ref<HTMLElement>();
+const docScroll = ref<HTMLElement>();
 const isNearBottom = ref(true);
 const hasUnseenNew = ref(false);
 const manualReplyAccountId = ref<number | null>(null);
@@ -116,7 +120,7 @@ const headerChannelShort = computed(() => {
 });
 
 const hasAnyHtml = computed(() =>
-  s.readerMode === "single"
+  useDocView.value
     ? Boolean(m.value?.html)
     : conversationThread.value.some((item) => Boolean(item.mail.html)),
 );
@@ -126,35 +130,19 @@ const totalPeerCount = computed(() => {
   if (!cur) return 0;
   if (s.readerMode === "chat") return conversationThread.value.length;
   const peer = peerAddressOf(cur);
-  if (!peer) return 1;
-  const curOwn = cur.source === "cloud" ? resolvedOwnEmail(cur) : "";
+  const curOwn = ownAddressOf(cur);
+  if (!peer || !curOwn) return 1;
   const keys = new Set<string>([keyOf(cur)]);
   for (const x of [...s.inboxPool, ...s.mails, ...s.sentPool]) {
     if (x.source !== cur.source) continue;
     if (cur.source === "temp" && x.tempAddress !== cur.tempAddress) continue;
     if (peerAddressOf(x) !== peer) continue;
-    if (cur.source === "cloud" && curOwn) {
-      const xOwn = resolvedOwnEmail(x);
-      if (xOwn && xOwn !== curOwn) continue;
-    }
+    const xOwn = ownAddressOf(x);
+    if (!xOwn || xOwn !== curOwn) continue;
     keys.add(keyOf(x));
   }
   return keys.size;
 });
-
-function resolvedOwnEmail(mail: UnifiedMail): string {
-  if (mail.source === "temp") return (mail.tempAddress || "").toLowerCase();
-  if (mail.accountId !== null) {
-    const acc = s.accounts.find((a) => a.accountId === mail.accountId);
-    if (acc) return acc.email.toLowerCase();
-  }
-  const ownSet = new Set(s.accounts.map((a) => a.email.toLowerCase()));
-  const rec = extractEmailAddr(mail.recipient);
-  if (rec && ownSet.has(rec)) return rec;
-  const snd = extractEmailAddr(mail.senderAddress);
-  if (snd && ownSet.has(snd)) return snd;
-  return "";
-}
 
 function dayKey(ts: number): string {
   if (!ts) return "unknown";
@@ -203,21 +191,18 @@ function isRichMail(mail: UnifiedMail): boolean {
   return simpleTextOf(mail).length > 520;
 }
 
+// Isolated single-message rich HTML emails (like receipts/newsletters) automatically render
+// top-aligned in Document View instead of sitting at the bottom of a chat canvas.
+const useDocView = computed(() => {
+  if (!m.value) return false;
+  if (s.readerMode === "single") return true;
+  return totalPeerCount.value <= 1 && isRichMail(m.value);
+});
+
 function simpleTextOf(mail: UnifiedMail): string {
   if (mail.text.trim()) return mail.text.trim();
   if (!mail.html.trim()) return "";
-  return mail.html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li)>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return extractSanitizedPlainText(mail.html);
 }
 
 function isEmojiOnly(text: string): boolean {
@@ -381,12 +366,12 @@ watch(
   () =>
     [
       m.value ? keyOf(m.value) : "",
-      s.readerMode,
+      useDocView.value,
       conversationThread.value.length,
     ] as const,
-  ([nextKey, nextMode, nextLen], prev) => {
+  ([nextKey, nextIsDoc, nextLen], prev) => {
     const mailChanged = nextKey !== prev?.[0];
-    const modeChanged = nextMode !== prev?.[1];
+    const viewChanged = nextIsDoc !== prev?.[1];
     const lenChanged = nextLen !== prev?.[2];
 
     if (mailChanged) {
@@ -400,9 +385,17 @@ watch(
       void nextTick(() => resizeQuickInput());
     }
 
-    if (nextMode !== "chat") return;
+    if (nextIsDoc) {
+      // Always reset Single-Mail Document View scroll to top when switching emails or entering doc view!
+      if (mailChanged || viewChanged || !prev) {
+        void nextTick(() => {
+          if (docScroll.value) docScroll.value.scrollTop = 0;
+        });
+      }
+      return;
+    }
 
-    if (mailChanged || modeChanged || !prev) {
+    if (mailChanged || viewChanged || !prev) {
       scrollToTarget("auto");
     } else if (lenChanged && nextLen > (prev?.[2] ?? 0)) {
       if (isNearBottom.value) {
@@ -428,9 +421,8 @@ function replySubject(raw: string): string {
 }
 
 /**
- * Locked reply context derived STRICTLY from the currently selected mail `m`.
- * Shared identically by Quick Reply and Expand-to-Compose, never crossing aliases or subjects,
- * and NEVER silently falling back to accounts[0] when multiple aliases exist.
+ * Strictly resolved own reply account derived ONLY from the selected mail's own `accountId`
+ * or matching alias address — ZERO implicit fallback to `s.accounts[0]`.
  */
 const resolvedReplyAccount = computed(() => {
   const mail = m.value;
@@ -444,7 +436,6 @@ const resolvedReplyAccount = computed(() => {
   if (rec) return rec;
   const snd = ownSet.get(extractEmailAddr(mail.senderAddress));
   if (snd) return snd;
-  if (s.accounts.length === 1) return s.accounts[0];
   return null;
 });
 
@@ -466,7 +457,7 @@ const replyContext = computed(() => {
     mail,
     draftKey: `${ownerScopeKey()}|${keyOf(mail)}`,
     account: picked,
-    needsAccountPick: resolvedReplyAccount.value === null && s.accounts.length > 1,
+    needsAccountPick: resolvedReplyAccount.value === null && s.accounts.length > 0,
     replyEmailId: mail.id > 0 ? mail.id : null,
     to: peerAddress.value,
     subject: replySubject(mail.subject),
@@ -481,9 +472,7 @@ const quickText = computed({
   },
   set: (val: string) => {
     const key = replyContext.value?.draftKey;
-    if (!key) return;
-    if (!val) delete s.quickDrafts[key];
-    else s.quickDrafts[key] = val;
+    if (key) setQuickDraft(key, val);
   },
 });
 
@@ -506,9 +495,8 @@ async function copyPeerAddr() {
 
 async function copyMailBody(mail: UnifiedMail) {
   const text = (
-    mail.text ||
-    simpleTextOf(mail) ||
-    preview(mail) ||
+    mail.text.trim() ||
+    extractSanitizedPlainText(mail.html) ||
     mail.subject ||
     ""
   ).trim();
@@ -520,7 +508,8 @@ async function copyMailCode(mail: UnifiedMail, code: string) {
 }
 
 async function copyMailLink(mail: UnifiedMail, link: string) {
-  await copyField(link, `link:${keyOf(mail)}`);
+  // Verification / magic login links are sensitive secrets — keep out of clipboard history.
+  await copyField(link, `link:${keyOf(mail)}`, true);
 }
 
 async function copyTempAddress(addr: string) {
@@ -552,7 +541,9 @@ function expandToCompose() {
 async function submitQuickReply() {
   const ctx = replyContext.value;
   if (!ctx || s.sending) return;
-  const text = quickText.value.trim();
+  const sentDraftKey = ctx.draftKey;
+  const sentRev = s.quickDraftRevs[sentDraftKey] ?? 0;
+  const text = (s.quickDrafts[sentDraftKey] ?? "").trim();
   if (!text) return;
   if (!ctx.account) {
     notify("无法自动确定回复发件账号，请先在下方选择发件地址", "error");
@@ -575,11 +566,15 @@ async function submitQuickReply() {
     attachments: [],
   });
   if (res.ok) {
-    quickText.value = "";
-    void nextTick(() => {
-      resizeQuickInput();
-      if (s.readerMode === "chat") scrollToBottom("smooth");
-    });
+    // Only clear the exact draft version that was submitted — never wipe another email's draft
+    // if the user switched emails while the send request was in flight!
+    clearQuickDraftIfUnchanged(sentDraftKey, sentRev);
+    if (replyContext.value?.draftKey === sentDraftKey) {
+      void nextTick(() => {
+        resizeQuickInput();
+        if (!useDocView.value) scrollToBottom("smooth");
+      });
+    }
   }
 }
 
@@ -685,7 +680,6 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="reader-shell">
-      <!-- Responsive Contact Header: never squeezes peer identity on 880px windows -->
       <header class="chat-header" :class="{ compact: isCompactHeader }">
         <div class="chat-peer">
           <span
@@ -833,11 +827,11 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- Main Body: True Top-Aligned Document View (single) OR Silky Conversation Stream (chat) -->
       <div class="chat-body-shell chat-stage">
-        <!-- Single-Mail Document Mode -->
+        <!-- Top-Aligned Single-Mail Document Mode (also automatic for isolated rich HTML mails) -->
         <div
-          v-if="s.readerMode === 'single' && singleMailMeta"
+          v-if="useDocView && singleMailMeta"
+          ref="docScroll"
           class="doc-scroll scroll"
         >
           <article class="doc-card">
@@ -952,6 +946,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="ghost bubble-mini-btn"
+                  title="安全复制验证链接（不写入剪贴板历史）"
                   @click="copyMailLink(m, singleMailMeta.verifyLink)"
                 >
                   <Icon
@@ -976,6 +971,7 @@ onBeforeUnmount(() => {
 
             <div class="doc-body">
               <MessageBody
+                :key="singleMailMeta.key"
                 :mail="m"
                 :force-light="forceLightPaper"
                 :embedded="true"
@@ -983,7 +979,10 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div v-if="singleMailMeta.attachments.length" class="bubble-atts doc-atts">
+            <div
+              v-if="singleMailMeta.attachments.length"
+              class="bubble-atts doc-atts"
+            >
               <div
                 v-for="{ row: a, key: aKey } in singleMailMeta.attachments"
                 :key="aKey"
@@ -1107,6 +1106,7 @@ onBeforeUnmount(() => {
                       <button
                         type="button"
                         class="ghost bubble-mini-btn"
+                        title="安全复制验证链接（不写入剪贴板历史）"
                         @click.stop="copyMailLink(b.mail, b.verifyLink)"
                       >
                         <Icon
@@ -1129,6 +1129,7 @@ onBeforeUnmount(() => {
 
                   <div v-if="b.rich" class="bubble-rich-body">
                     <MessageBody
+                      :key="b.key"
                       :mail="b.mail"
                       :force-light="forceLightPaper"
                       :embedded="true"
@@ -1199,10 +1200,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <div
-                    class="bubble-meta"
-                    :class="{ inline: b.inlineMeta }"
-                  >
+                  <div class="bubble-meta" :class="{ inline: b.inlineMeta }">
                     <Icon
                       v-if="isStarred(b.mail)"
                       name="star-filled"
@@ -1276,7 +1274,7 @@ onBeforeUnmount(() => {
 
         <Transition name="pop">
           <button
-            v-if="s.readerMode === 'chat' && hasUnseenNew"
+            v-if="!useDocView && hasUnseenNew"
             type="button"
             class="chat-new-pill"
             @click="scrollToBottom('smooth')"
@@ -1286,7 +1284,6 @@ onBeforeUnmount(() => {
           </button>
         </Transition>
 
-        <!-- Temp Mailbox Footer: Copy Address primary + More popover (JWT & Local Remove) + Destroy -->
         <footer v-if="m.tempAddress" class="tg-temp-footer reader-footer">
           <div class="row" style="gap: 6px">
             <button type="button" @click="copyTempAddress(m.tempAddress)">
@@ -1318,7 +1315,6 @@ onBeforeUnmount(() => {
           </button>
         </footer>
 
-        <!-- Floating Locked-Context Quick Reply Composer -->
         <footer v-else-if="replyContext" class="tg-composer-wrap">
           <div v-if="s.uncertainSend" class="tg-uncertain-bar">
             <span class="truncate">{{ s.uncertainSend }}</span>
@@ -1416,7 +1412,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Compact Narrow-Window Header Overflow Menu -->
     <Teleport to="body">
       <Transition name="pop">
         <div
@@ -1461,7 +1456,9 @@ onBeforeUnmount(() => {
             "
           >
             <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="14" />
-            <span>{{ forceLightPaper ? "切换回暗色正文" : "切换为白纸正文" }}</span>
+            <span>{{
+              forceLightPaper ? "切换回暗色正文" : "切换为白纸正文"
+            }}</span>
           </button>
           <button
             v-if="m.unread"
@@ -1491,7 +1488,6 @@ onBeforeUnmount(() => {
       </Transition>
     </Teleport>
 
-    <!-- Temp Footer Secondary Menu (Safe JWT Copy + Local-Only Remove) -->
     <Teleport to="body">
       <Transition name="pop">
         <div

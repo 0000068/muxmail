@@ -46,6 +46,9 @@ const hasError = computed(
   () =>
     s.errors.length > 0 ||
     s.syncStatus.cloudMode === "auth_expired" ||
+    s.syncStatus.tempMode === "auth_expired" ||
+    Boolean(s.cfg.cloudDecryptError) ||
+    Boolean(s.cfg.tempDecryptError) ||
     Boolean(s.syncStatus.cloudLastError) ||
     Boolean(s.syncStatus.tempLastError),
 );
@@ -83,28 +86,38 @@ const status = computed(() =>
 const statusTooltip = computed(() => {
   const parts: string[] = [];
   if (s.cfg.cloudMail) {
-    if (s.syncStatus.cloudLastError) {
+    if (s.cfg.cloudDecryptError) {
+      parts.push(`主力凭证异常：${s.cfg.cloudDecryptError}`);
+    } else if (s.syncStatus.cloudLastError) {
       const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+      const retryAt = clockHm(s.syncStatus.cloudNextRetryMs);
       parts.push(
-        `主力异常：${s.syncStatus.cloudLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+        `主力异常：${s.syncStatus.cloudLastError}${okAt ? `（上次取信 ${okAt}）` : ""}${retryAt ? ` · ${retryAt} 后重试` : ""}`,
       );
     } else if (!s.initialSyncDone) {
       parts.push("主力正在连接…");
     } else {
       const okAt = clockHm(s.syncStatus.cloudLastOkMs);
+      const wsAt = clockHm(s.syncStatus.cloudWsAliveMs);
       const mode =
         s.syncStatus.cloudDetail ||
         (s.syncStatus.cloudMode === "ws"
           ? "主力 WSS 实时推送"
           : "主力邮局已连接");
-      parts.push(okAt ? `${mode}（${okAt}）` : mode);
+      const meta = [okAt ? `取信 ${okAt}` : "", wsAt ? `心跳 ${wsAt}` : ""]
+        .filter(Boolean)
+        .join(" / ");
+      parts.push(meta ? `${mode}（${meta}）` : mode);
     }
   }
   if (s.cfg.tempMail) {
-    if (s.syncStatus.tempLastError) {
+    if (s.cfg.tempDecryptError) {
+      parts.push(`临时凭证异常：${s.cfg.tempDecryptError}`);
+    } else if (s.syncStatus.tempLastError) {
       const okAt = clockHm(s.syncStatus.tempLastOkMs);
+      const retryAt = clockHm(s.syncStatus.tempNextRetryMs);
       parts.push(
-        `临时异常：${s.syncStatus.tempLastError}${okAt ? `（上次成功 ${okAt}）` : ""}`,
+        `临时异常：${s.syncStatus.tempLastError}${okAt ? `（上次取信 ${okAt}）` : ""}${retryAt ? ` · ${retryAt} 后重试` : ""}`,
       );
     } else if (!s.initialSyncDone) {
       parts.push("临时正在连接…");
@@ -114,7 +127,7 @@ const statusTooltip = computed(() => {
         s.cfg.tempPollSeconds > 0
           ? `临时 ${s.cfg.tempPollSeconds}s 轮询`
           : "临时仅手动刷新";
-      parts.push(okAt ? `${mode}（${okAt}）` : mode);
+      parts.push(okAt ? `${mode}（取信 ${okAt}）` : mode);
     }
   }
   if (s.cfg.dnd) parts.push("勿扰模式已开启");

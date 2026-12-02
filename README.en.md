@@ -70,7 +70,7 @@ You can connect **either one or both**, with bare-domain `https://` auto-complet
 1. Add your domain to [Cloudflare](https://dash.cloudflare.com) (free plan) and enable **Email Routing**.
 2. Deploy one or both upstream projects:
    - **Primary**: [maillab/cloud-mail](https://github.com/maillab/cloud-mail) ([Docs](https://doc.skymail.ink)) — tested with `v3.6.0`.
-   - **Temp**: [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) ([Docs](https://temp-mail-docs.awsl.uk)) — tested with `v1.15.0`.
+   - **Temp**: [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) ([Docs](https://temp-mail-docs.awsl.uk)) — tested with `v1.14.0`.
 3. **Running Both on One Domain**:
    - Route specific named addresses (e.g. `me@yourdomain.com`, `work@yourdomain.com`) via **Custom Address Rules** → `cloud-mail` Worker.
    - Route **Catch-All** → `cloudflare_temp_email` Worker (or assign a dedicated subdomain/domain to temp mail).

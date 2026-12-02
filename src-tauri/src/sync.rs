@@ -23,7 +23,7 @@ use crate::{
     adapters::{cloud_mail, Source, UnifiedMail},
     cache::MailCache,
     config::{normalize_poll_seconds, Cloud, Store},
-    http::{self, Http},
+    http::{self, Http, RateSlot},
     inbox,
     notification::Notifier,
 };
@@ -47,10 +47,13 @@ pub struct SyncStatus {
     pub cloud_mode: String,
     pub cloud_detail: String,
     pub cloud_last_ok_ms: u64,
+    pub cloud_ws_alive_ms: u64,
     pub cloud_last_error: String,
+    pub cloud_next_retry_ms: u64,
     pub temp_mode: String,
     pub temp_last_ok_ms: u64,
     pub temp_last_error: String,
+    pub temp_next_retry_ms: u64,
     pub shortcut_registered: bool,
     pub dnd: bool,
 }
@@ -77,10 +80,13 @@ impl SyncHandle {
                 cloud_mode: "idle".into(),
                 cloud_detail: String::new(),
                 cloud_last_ok_ms: 0,
+                cloud_ws_alive_ms: 0,
                 cloud_last_error: String::new(),
+                cloud_next_retry_ms: 0,
                 temp_mode: "idle".into(),
                 temp_last_ok_ms: 0,
                 temp_last_error: String::new(),
+                temp_next_retry_ms: 0,
                 shortcut_registered: false,
                 dnd,
             }),
@@ -96,7 +102,7 @@ impl SyncHandle {
         self.tx.send_modify(|v| *v = v.wrapping_add(1));
     }
 
-    pub fn snapshot(&self, dnd: bool) -> SyncStatus {
+    pub fn snapshot(&self, dnd: bool, http: &Http) -> SyncStatus {
         let mut s = self
             .status
             .lock()
@@ -104,6 +110,8 @@ impl SyncHandle {
             .clone();
         s.shortcut_registered = self.shortcut_registered.load(Ordering::Relaxed);
         s.dnd = dnd;
+        s.cloud_next_retry_ms = http.next_retry_epoch_ms(RateSlot::Cloud);
+        s.temp_next_retry_ms = http.next_retry_epoch_ms(RateSlot::Temp);
         s
     }
 
@@ -113,8 +121,19 @@ impl SyncHandle {
     }
 
     pub fn emit_status(&self, app: &AppHandle, dnd: bool) {
-        let snap = self.snapshot(dnd);
+        let http = app.state::<Http>();
+        let snap = self.snapshot(dnd, &http);
         let _ = app.emit("sync:status", snap);
+    }
+
+    /// Records WebSocket transport heartbeat separately from REST mail fetch health,
+    /// so receiving a plain `pong` NEVER masks a failing REST fetch error.
+    pub fn record_ws_alive(&self, app: &AppHandle, dnd: bool) {
+        {
+            let mut s = self.status.lock().unwrap_or_else(|e| e.into_inner());
+            s.cloud_ws_alive_ms = now_ms();
+        }
+        self.emit_status(app, dnd);
     }
 
     pub fn record_foreground_result(
@@ -131,9 +150,7 @@ impl SyncHandle {
                 match res {
                     Ok(()) => {
                         s.cloud_last_ok_ms = now_ms();
-                        if !s.cloud_last_error.is_empty() {
-                            s.cloud_last_error.clear();
-                        }
+                        s.cloud_last_error.clear();
                         changed = true;
                     }
                     Err(e) => {
@@ -148,9 +165,7 @@ impl SyncHandle {
                 match res {
                     Ok(()) => {
                         s.temp_last_ok_ms = now_ms();
-                        if !s.temp_last_error.is_empty() {
-                            s.temp_last_error.clear();
-                        }
+                        s.temp_last_error.clear();
                         changed = true;
                     }
                     Err(e) => {
@@ -173,7 +188,7 @@ impl SyncHandle {
         mode: &str,
         detail: impl Into<String>,
         dnd: bool,
-        ok_now: bool,
+        ws_alive: bool,
         last_error: Option<String>,
     ) {
         let detail = detail.into();
@@ -192,11 +207,8 @@ impl SyncHandle {
                 s.dnd = dnd;
                 dirty = true;
             }
-            if ok_now {
-                s.cloud_last_ok_ms = now_ms();
-                if !s.cloud_last_error.is_empty() {
-                    s.cloud_last_error.clear();
-                }
+            if ws_alive {
+                s.cloud_ws_alive_ms = now_ms();
                 dirty = true;
             }
             if let Some(err) = last_error {
@@ -207,6 +219,7 @@ impl SyncHandle {
             }
             if mode == "idle" {
                 s.cloud_last_ok_ms = 0;
+                s.cloud_ws_alive_ms = 0;
                 s.cloud_last_error.clear();
             }
             dirty
@@ -237,7 +250,7 @@ impl SyncHandle {
             }
             if ok_now {
                 s.temp_last_ok_ms = now_ms();
-                if !s.temp_last_error.is_empty() {
+                if last_error.is_none() {
                     s.temp_last_error.clear();
                 }
                 dirty = true;
@@ -273,8 +286,8 @@ pub fn start(app: AppHandle) {
 enum PollOutcome {
     Ok,
     AuthExpired,
-    RateLimited(u64, String),
-    Error(String),
+    RateLimited(u64),
+    Error,
     Stale,
 }
 
@@ -319,12 +332,22 @@ async fn poll_cloud_latest(
                 &mails,
             );
             if !fresh.is_empty() {
-                app.state::<MailCache>().merge_incoming(
-                    &fresh,
-                    cfg.cloud_owner().as_deref(),
-                    cfg.temp_owner().as_deref(),
-                    !cfg.prefs.temp_session_only_cache,
-                );
+                let cache = app.state::<MailCache>();
+                let still_current = store.with_lock(|cur| {
+                    if cur.cloud_epoch != epoch {
+                        return false;
+                    }
+                    let _ = cache.merge_incoming(
+                        &fresh,
+                        cur.cloud_owner().as_deref(),
+                        cur.temp_owner().as_deref(),
+                        !cur.prefs.temp_session_only_cache,
+                    );
+                    true
+                });
+                if !still_current {
+                    return PollOutcome::Stale;
+                }
                 let _ = app.emit(
                     "sync:new-mails",
                     NewMailsEvent {
@@ -340,9 +363,9 @@ async fn poll_cloud_latest(
             let dnd = store.read().prefs.dnd;
             sync.record_foreground_result(app, dnd, Some(Err(err.clone())), None);
             if let Some(secs) = parse_rate_limit_secs(&err) {
-                PollOutcome::RateLimited(secs, err)
+                PollOutcome::RateLimited(secs)
             } else {
-                PollOutcome::Error(err)
+                PollOutcome::Error
             }
         }
     }
@@ -361,6 +384,9 @@ async fn run_ws_session(
     last_seen_id: &mut i64,
     primary_account_id: i64,
 ) -> WsOutcome {
+    if cloud.token_field.has_decrypt_error() {
+        return WsOutcome::AuthExpired;
+    }
     let Ok((ws_url, origin)) = http::build_allowed_wss_url(&cloud.info.url, "/realtime") else {
         return WsOutcome::Disconnected;
     };
@@ -369,7 +395,7 @@ async fn run_ws_session(
     };
     let (Ok(origin_hdr), Ok(auth_hdr)) = (
         HeaderValue::from_str(&origin),
-        HeaderValue::from_str(&cloud.token),
+        HeaderValue::from_str(cloud.token()),
     ) else {
         return WsOutcome::Disconnected;
     };
@@ -399,7 +425,9 @@ async fn run_ws_session(
         None,
     );
 
-    // Catch up any emails that arrived while reconnecting.
+    let mut deferred_catchup: Option<Instant> = None;
+
+    // Catch up any emails that arrived while reconnecting, respecting 429 rate-limit backoff.
     match poll_cloud_latest(
         app,
         http,
@@ -415,28 +443,70 @@ async fn run_ws_session(
     {
         PollOutcome::AuthExpired => return WsOutcome::AuthExpired,
         PollOutcome::Stale => return WsOutcome::Stale,
-        PollOutcome::Ok | PollOutcome::Error(_) | PollOutcome::RateLimited(_, _) => {}
+        PollOutcome::RateLimited(secs) => {
+            deferred_catchup = Some(Instant::now() + Duration::from_secs(secs));
+        }
+        PollOutcome::Ok | PollOutcome::Error => {}
     }
 
     let (mut write, mut read) = ws_stream.split();
     let mut ping_interval = tokio::time::interval(Duration::from_secs(25));
     ping_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
     ping_interval.tick().await;
-    let mut awaiting_pong = false;
-    let mut ping_sent_at = Instant::now();
+    // Independent 30-second deadline started on ping send and cleared ONLY on pong/frame receipt.
+    let mut pong_deadline: Option<Instant> = None;
 
     loop {
         tokio::select! {
+            _ = async {
+                match pong_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                // Half-open dead connection: no pong arrived within 30s of ping.
+                let _ = write.close().await;
+                return WsOutcome::Disconnected;
+            }
+            _ = async {
+                match deferred_catchup {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                deferred_catchup = None;
+                match poll_cloud_latest(
+                    app,
+                    http,
+                    store,
+                    notifier,
+                    sync,
+                    cloud,
+                    epoch,
+                    last_seen_id,
+                    primary_account_id,
+                ).await {
+                    PollOutcome::AuthExpired => {
+                        let _ = write.close().await;
+                        return WsOutcome::AuthExpired;
+                    }
+                    PollOutcome::Stale => {
+                        let _ = write.close().await;
+                        return WsOutcome::Stale;
+                    }
+                    PollOutcome::RateLimited(secs) => {
+                        deferred_catchup = Some(Instant::now() + Duration::from_secs(secs));
+                    }
+                    PollOutcome::Ok | PollOutcome::Error => {}
+                }
+            }
             _ = ping_interval.tick() => {
-                if awaiting_pong && ping_sent_at.elapsed() >= Duration::from_secs(30) {
-                    let _ = write.close().await;
-                    return WsOutcome::Disconnected;
+                if pong_deadline.is_none() {
+                    if write.send(Message::text("ping")).await.is_err() {
+                        return WsOutcome::Disconnected;
+                    }
+                    pong_deadline = Some(Instant::now() + Duration::from_secs(30));
                 }
-                if write.send(Message::text("ping")).await.is_err() {
-                    return WsOutcome::Disconnected;
-                }
-                awaiting_pong = true;
-                ping_sent_at = Instant::now();
             }
             changed = rx.changed() => {
                 if changed.is_err() || store.read().cloud_epoch != epoch {
@@ -447,15 +517,21 @@ async fn run_ws_session(
             msg = read.next() => {
                 match msg {
                     Some(Ok(Message::Text(text))) => {
-                        awaiting_pong = false;
-                        sync.record_foreground_result(app, store.read().prefs.dnd, Some(Ok(())), None);
                         let raw = text.as_str().trim();
                         if raw == "pong" || raw.is_empty() {
+                            pong_deadline = None;
+                            sync.record_ws_alive(app, store.read().prefs.dnd);
                             continue;
                         }
+                        pong_deadline = None;
+                        sync.record_ws_alive(app, store.read().prefs.dnd);
                         if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) {
                             match val["type"].as_str().unwrap_or("") {
                                 "new_message" => {
+                                    if let Some(wait) = http.remaining_backoff_secs(RateSlot::Cloud) {
+                                        deferred_catchup = Some(Instant::now() + Duration::from_secs(wait));
+                                        continue;
+                                    }
                                     match poll_cloud_latest(
                                         app,
                                         http,
@@ -475,7 +551,10 @@ async fn run_ws_session(
                                             let _ = write.close().await;
                                             return WsOutcome::Stale;
                                         }
-                                        PollOutcome::Ok | PollOutcome::Error(_) | PollOutcome::RateLimited(_, _) => {}
+                                        PollOutcome::RateLimited(secs) => {
+                                            deferred_catchup = Some(Instant::now() + Duration::from_secs(secs));
+                                        }
+                                        PollOutcome::Ok | PollOutcome::Error => {}
                                     }
                                 }
                                 "error" if val["code"].as_i64() == Some(401) => {
@@ -487,14 +566,15 @@ async fn run_ws_session(
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
-                        awaiting_pong = false;
+                        pong_deadline = None;
+                        sync.record_ws_alive(app, store.read().prefs.dnd);
                         if write.send(Message::Pong(payload)).await.is_err() {
                             return WsOutcome::Disconnected;
                         }
                     }
                     Some(Ok(Message::Pong(_))) => {
-                        awaiting_pong = false;
-                        sync.record_foreground_result(app, store.read().prefs.dnd, Some(Ok(())), None);
+                        pong_deadline = None;
+                        sync.record_ws_alive(app, store.read().prefs.dnd);
                     }
                     Some(Ok(Message::Close(frame))) => {
                         if frame.is_some_and(|f| u16::from(f.code) == 4401) {
@@ -503,7 +583,7 @@ async fn run_ws_session(
                         return WsOutcome::Disconnected;
                     }
                     Some(Ok(_)) => {
-                        awaiting_pong = false;
+                        pong_deadline = None;
                     }
                     Some(Err(_)) | None => {
                         return WsOutcome::Disconnected;
@@ -544,9 +624,22 @@ async fn cloud_loop(app: AppHandle) {
             continue;
         };
         let epoch = cfg.cloud_epoch;
+        if let Some(err) = cloud.token_field.decrypt_error() {
+            sync.set_cloud_status(
+                &app,
+                "auth_expired",
+                "主力邮局凭证解密失败，请重新连接",
+                dnd,
+                false,
+                Some(err.to_owned()),
+            );
+            if !wait_for_epoch_change(&store, &mut rx, epoch).await {
+                break;
+            }
+            continue;
+        }
         sync.set_cloud_status(&app, "connecting", "正在连接主力邮局…", dnd, false, None);
 
-        // Seed baseline emailId & primary accountId without firing OS notifications.
         let (primary_account_id, mut last_seen_id) =
             match cloud_mail::page(&http, &cloud, None, 0, 0, "").await {
                 Ok(page) => {
@@ -655,6 +748,8 @@ async fn cloud_loop(app: AppHandle) {
                             let w = extra_wait;
                             extra_wait = 0;
                             Duration::from_secs(w)
+                        } else if let Some(gate) = http.remaining_backoff_secs(RateSlot::Cloud) {
+                            Duration::from_secs(gate)
                         } else {
                             remaining.min(Duration::from_secs(20))
                         };
@@ -687,10 +782,10 @@ async fn cloud_loop(app: AppHandle) {
                                 auth_expired = true;
                                 break;
                             }
-                            PollOutcome::RateLimited(secs, _) => {
+                            PollOutcome::RateLimited(secs) => {
                                 extra_wait = secs;
                             }
-                            PollOutcome::Error(_) | PollOutcome::Ok => {}
+                            PollOutcome::Error | PollOutcome::Ok => {}
                             PollOutcome::Stale => break,
                         }
                     }
@@ -739,6 +834,13 @@ async fn temp_loop(app: AppHandle) {
             }
             continue;
         };
+        if let Some(err) = temp.site_password_field.decrypt_error() {
+            sync.set_temp_status(&app, "auth_expired", dnd, false, Some(err.to_owned()));
+            if rx.changed().await.is_err() {
+                break;
+            }
+            continue;
+        }
         if poll_secs == 0 {
             sync.set_temp_status(&app, "disabled", dnd, false, None);
             if rx.changed().await.is_err() {
@@ -756,7 +858,6 @@ async fn temp_loop(app: AppHandle) {
 
         sync.set_temp_status(&app, "polling", dnd, false, None);
 
-        // Initial seed for this connection epoch so pre-existing mails never spam OS Toasts.
         if seeded_epoch != Some(cfg.temp_epoch) {
             let (mails, invalid, errors) = inbox::temp_pages(&http, &temp, None).await;
             mark_temp_invalid(&store, cfg.temp_epoch, &invalid);
@@ -780,6 +881,8 @@ async fn temp_loop(app: AppHandle) {
             let w = next_backoff_secs;
             next_backoff_secs = 0;
             w
+        } else if let Some(gate) = http.remaining_backoff_secs(RateSlot::Temp) {
+            gate
         } else {
             poll_secs as u64
         };
@@ -840,12 +943,22 @@ async fn temp_loop(app: AppHandle) {
             &mails,
         );
         if !fresh.is_empty() {
-            app.state::<MailCache>().merge_incoming(
-                &fresh,
-                latest_cfg.cloud_owner().as_deref(),
-                latest_cfg.temp_owner().as_deref(),
-                !latest_cfg.prefs.temp_session_only_cache,
-            );
+            let cache = app.state::<MailCache>();
+            let still_current = store.with_lock(|cur| {
+                if cur.temp_epoch != current.temp_epoch {
+                    return false;
+                }
+                let _ = cache.merge_incoming(
+                    &fresh,
+                    cur.cloud_owner().as_deref(),
+                    cur.temp_owner().as_deref(),
+                    !cur.prefs.temp_session_only_cache,
+                );
+                true
+            });
+            if !still_current {
+                continue;
+            }
             let _ = app.emit(
                 "sync:new-mails",
                 NewMailsEvent {
@@ -867,7 +980,7 @@ fn mark_temp_invalid(store: &Store, epoch: u64, invalid: &[(String, String)]) {
                 for b in &mut t.mailboxes {
                     if invalid
                         .iter()
-                        .any(|(a, j)| a == &b.info.address && j == &b.jwt)
+                        .any(|(a, j)| a == &b.info.address && j == b.jwt())
                     {
                         b.info.invalid = true;
                     }

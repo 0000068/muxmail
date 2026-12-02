@@ -31,6 +31,17 @@ pub(crate) async fn temp_pages(
     site: &Temp,
     only_address: Option<&str>,
 ) -> (Vec<UnifiedMail>, Vec<(String, String)>, Vec<ServiceError>) {
+    if let Some(err) = site.site_password_field.decrypt_error() {
+        return (
+            Vec::new(),
+            Vec::new(),
+            vec![ServiceError {
+                source: Source::Temp,
+                address: None,
+                message: err.to_owned(),
+            }],
+        );
+    }
     let (mut mails, mut invalid, mut errors) = (Vec::new(), Vec::new(), Vec::new());
     let mut boxes: Vec<_> = site
         .mailboxes
@@ -38,14 +49,18 @@ pub(crate) async fn temp_pages(
         .filter(|b| !b.info.invalid && only_address.map_or(true, |a| a == b.info.address))
         .collect();
     boxes.sort_by_key(|b| std::cmp::Reverse(b.info.created_at));
-    // Bound simultaneous requests without silently omitting older mailboxes.
+    let mut site_auth_error: Option<String> = None;
+
     for batch in boxes.chunks(4) {
+        if site_auth_error.is_some() {
+            break;
+        }
         let mut tasks = JoinSet::new();
         for &b in batch {
             let (http, url, pw, b) = (
                 http.clone(),
                 site.url.clone(),
-                site.site_password.clone(),
+                site.site_password().to_owned(),
                 b.clone(),
             );
             tasks.spawn(async move {
@@ -56,13 +71,16 @@ pub(crate) async fn temp_pages(
         while let Some(result) = tasks.join_next().await {
             match result {
                 Ok((_, Ok(temp_mail::BoxPage::Mails(page)))) => mails.extend(page),
-                Ok((b, Ok(temp_mail::BoxPage::Invalid))) => {
+                Ok((_, Ok(temp_mail::BoxPage::SiteAuthFailed(msg)))) => {
+                    site_auth_error = Some(msg);
+                }
+                Ok((b, Ok(temp_mail::BoxPage::InvalidJwt))) => {
                     errors.push(ServiceError {
                         source: Source::Temp,
                         address: Some(b.info.address.clone()),
-                        message: "凭证已失效，可重新导入".into(),
+                        message: "地址凭证 (JWT) 已失效，可重新导入".into(),
                     });
-                    invalid.push((b.info.address, b.jwt));
+                    invalid.push((b.info.address, b.jwt().to_owned()));
                 }
                 Ok((b, Err(message))) => errors.push(ServiceError {
                     source: Source::Temp,
@@ -77,6 +95,16 @@ pub(crate) async fn temp_pages(
             }
         }
     }
+    if let Some(msg) = site_auth_error {
+        // Site password failure affects the whole site; never mark individual JWTs invalid.
+        invalid.clear();
+        errors.clear();
+        errors.push(ServiceError {
+            source: Source::Temp,
+            address: None,
+            message: msg,
+        });
+    }
     (mails, invalid, errors)
 }
 
@@ -84,6 +112,10 @@ pub struct FetchResult {
     pub inbox: Inbox,
     pub cloud_fetched: bool,
     pub temp_fetched: bool,
+    pub cloud_epoch: u64,
+    pub temp_epoch: u64,
+    pub cloud_owner: Option<String>,
+    pub temp_owner: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -105,12 +137,14 @@ pub async fn fetch(
         return Err("无效的刷新范围".into());
     }
     let cfg = store.read();
+    let cloud_epoch = cfg.cloud_epoch;
+    let temp_epoch = cfg.temp_epoch;
+    let cloud_owner = cfg.cloud_owner();
+    let temp_owner = cfg.temp_owner();
+
     let want_cloud = scope_norm != "temp" && cfg.cloud_mail.is_some();
-    // Never waste temp mailbox requests when viewing Sent folder or paging cloud history.
-    let want_temp = scope_norm != "cloud"
-        && kind == 0
-        && cursor == 0
-        && cfg.temp_mail.is_some();
+    let want_temp =
+        scope_norm != "cloud" && kind == 0 && cursor == 0 && cfg.temp_mail.is_some();
 
     let (cloud_res, temp) = tokio::join!(
         async {
@@ -160,12 +194,12 @@ pub async fn fetch(
     }
     if !invalid.is_empty() {
         if let Err(message) = store.update(|current| {
-            if current.temp_epoch == cfg.temp_epoch {
+            if current.temp_epoch == temp_epoch {
                 if let Some(t) = &mut current.temp_mail {
                     for b in &mut t.mailboxes {
                         if invalid
                             .iter()
-                            .any(|(a, j)| a == &b.info.address && j == &b.jwt)
+                            .any(|(a, j)| a == &b.info.address && j == b.jwt())
                         {
                             b.info.invalid = true;
                         }
@@ -182,7 +216,7 @@ pub async fn fetch(
         }
     }
     let current = store.read();
-    if current.cloud_epoch != cfg.cloud_epoch || current.temp_epoch != cfg.temp_epoch {
+    if current.cloud_epoch != cloud_epoch || current.temp_epoch != temp_epoch {
         return Err("连接已改变，请刷新列表".into());
     }
     if let Some(t) = current.temp_mail {
@@ -194,5 +228,9 @@ pub async fn fetch(
         inbox: out,
         cloud_fetched: want_cloud,
         temp_fetched: want_temp,
+        cloud_epoch,
+        temp_epoch,
+        cloud_owner,
+        temp_owner,
     })
 }

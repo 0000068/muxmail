@@ -97,7 +97,7 @@
 3. **同域名双邮局共存路由规则示例**：
    - **自定义精确规则**（例如 `me@yourdomain.com`、`work@yourdomain.com`）→ 发送到 `cloud-mail` Worker；
    - **Catch-All 兜底规则** → 发送到 `cloudflare_temp_email` Worker（或给临时邮箱单独使用子域/独立域名）。
-4. **连接与首信验证**：在 MuxMail 填入你的域名（自动补全 `https://`）并测试连接，随后用外部邮箱向自己发一封测试信，10 秒内收到即代表路由与凭证均配置正确。
+4. **连接与首信验证**：在 MuxMail 填入你的域名（自动补全 `https://`）并测试连接，随后用外部邮箱向自己发一封测试信（主力邮局 WSS 实时到达；临时邮箱按轮询间隔拉取，默认 30 秒，也可随时点刷新按钮立即检查）。
 
 ---
 
@@ -106,7 +106,7 @@
 | 上游项目 | 已验证版本 | 依赖的关键接口 |
 | :--- | :--- | :--- |
 | [maillab/cloud-mail](https://github.com/maillab/cloud-mail) | `v3.6.0` | `/api/login`、`/api/account/list`、`/api/email/list`、`/api/email/latest`、`/api/email/send`、`/api/email/read`、`/api/email/delete`、`/realtime` |
-| [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) | `v1.15.0` | `/open_api/settings`、`/api/new_address`、`/api/settings`、`/api/parsed_mails`、`/api/mails/{id}/read`、`/api/mails/{id}`、`/api/delete_address` |
+| [dreamhunter2333/cloudflare_temp_email](https://github.com/dreamhunter2333/cloudflare_temp_email) | `v1.14.0` | `/open_api/settings`、`/api/new_address`、`/api/settings`、`/api/parsed_mails`、`/api/mails/{id}/read`、`/api/mails/{id}`、`/api/delete_address` |
 
 ---
 

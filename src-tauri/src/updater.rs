@@ -1,8 +1,9 @@
 use std::{
-    fs::{self, File},
-    io::Write,
+    fs::{self, OpenOptions},
+    io::{Read, Write},
     process::Command,
-    time::Duration,
+    sync::{Mutex, OnceLock},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use minisign_verify::{PublicKey, Signature};
@@ -26,8 +27,12 @@ const ALLOWED_HOSTS: &[&str] = &[
     "release-assets.githubusercontent.com",
 ];
 
-// Independent publisher Ed25519/Minisign public key injected at CI build time.
-// When present, SHA256SUMS.txt MUST carry a valid publisher signature before install.
+static LAST_CHECKED: OnceLock<Mutex<Option<ResolvedRelease>>> = OnceLock::new();
+
+fn last_checked_slot() -> &'static Mutex<Option<ResolvedRelease>> {
+    LAST_CHECKED.get_or_init(|| Mutex::new(None))
+}
+
 fn embedded_publisher_pubkey() -> Option<&'static str> {
     option_env!("MUXMAIL_UPDATE_PUBKEY")
         .map(str::trim)
@@ -62,6 +67,8 @@ pub struct UpdateProgress {
 
 #[derive(Deserialize)]
 struct GhAsset {
+    #[serde(default)]
+    id: u64,
     name: String,
     browser_download_url: String,
     #[serde(default)]
@@ -83,8 +90,10 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
+#[derive(Clone)]
 struct ResolvedRelease {
     info: UpdateInfo,
+    installer_asset_id: Option<u64>,
     installer_url: Option<String>,
     expected_sha256: Option<String>,
 }
@@ -108,6 +117,14 @@ fn is_trusted_release_asset(raw: &str) -> bool {
         && u.path().starts_with(DOWNLOAD_PREFIX)
         && u.username().is_empty()
         && u.password().is_none()
+}
+
+fn is_exact_x64_setup_installer(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with("-setup.exe")
+        && (lower.contains("_x64-") || lower.contains("-x64-") || lower.contains("x86_64"))
+        && !lower.contains("arm64")
+        && !lower.contains("x86-")
 }
 
 fn build_client(timeout_secs: u64) -> Result<Client, String> {
@@ -252,6 +269,7 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
                 publisher_key_embedded: pubkey.is_some(),
                 signature_verified: false,
             },
+            installer_asset_id: None,
             installer_url: None,
             expected_sha256: None,
         });
@@ -266,22 +284,18 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
         .await
         .map_err(|_| "解析 GitHub Release 元数据失败".to_string())?;
 
-    let latest = release.tag_name.trim().trim_start_matches(['v', 'V']).to_owned();
+    let latest = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_owned();
     let has_update = is_newer(&latest, &current);
 
+    // Strictly bind exact Windows x64 NSIS setup installer — no loose `.exe` fallback.
     let installer = release
         .assets
         .iter()
-        .find(|a| {
-            let lower = a.name.to_ascii_lowercase();
-            lower.ends_with("-setup.exe") && is_trusted_release_asset(&a.browser_download_url)
-        })
-        .or_else(|| {
-            release.assets.iter().find(|a| {
-                let lower = a.name.to_ascii_lowercase();
-                lower.ends_with(".exe") && is_trusted_release_asset(&a.browser_download_url)
-            })
-        });
+        .find(|a| is_exact_x64_setup_installer(&a.name) && is_trusted_release_asset(&a.browser_download_url));
 
     let sums_asset = release.assets.iter().find(|a| {
         a.name.eq_ignore_ascii_case("SHA256SUMS.txt")
@@ -354,13 +368,17 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
             publisher_key_embedded: pubkey.is_some(),
             signature_verified,
         },
+        installer_asset_id: installer.map(|a| a.id),
         installer_url: installer.map(|a| a.browser_download_url.clone()),
         expected_sha256,
     })
 }
 
 pub async fn check() -> Result<UpdateInfo, String> {
-    resolve_latest().await.map(|r| r.info)
+    let resolved = resolve_latest().await?;
+    let info = resolved.info.clone();
+    *last_checked_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved);
+    Ok(info)
 }
 
 fn emit_progress(
@@ -382,8 +400,13 @@ fn emit_progress(
 }
 
 pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
-    emit_progress(app, "downloading", 0, 0, "正在获取最新版本信息…");
-    let resolved = resolve_latest().await?;
+    // Strictly install the exact release snapshot the user checked and confirmed — never re-resolve a moving `latest`.
+    let resolved = last_checked_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .ok_or_else(|| "请先点击「检查更新」确认要安装的版本".to_string())?;
+
     if !resolved.info.has_update {
         return Err("当前已是最新版本".into());
     }
@@ -393,7 +416,7 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         );
     }
     let Some(url) = resolved.installer_url else {
-        return Err("该版本未提供 Windows 安装程序，请前往 Release 页面手动下载".into());
+        return Err("该版本未提供 Windows x64 安装程序，请前往 Release 页面手动下载".into());
     };
     let Some(filename) = resolved.info.installer_name else {
         return Err("未找到有效安装文件名".into());
@@ -404,12 +427,23 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
                 .into(),
         );
     };
+    let _asset_id = resolved
+        .installer_asset_id
+        .ok_or_else(|| "缺少安装资产标识，请重新检查更新".to_string())?;
 
     if filename.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
-        || !filename.to_ascii_lowercase().ends_with(".exe")
+        || !is_exact_x64_setup_installer(&filename)
     {
-        return Err("安装包文件名异常，已终止更新".into());
+        return Err("安装包文件名不符合 x64 安装包规范，已终止更新".into());
     }
+
+    emit_progress(
+        app,
+        "downloading",
+        0,
+        resolved.info.installer_size,
+        format!("正在下载 v{} 安装包…", resolved.info.latest_version),
+    );
 
     let client = build_client(300)?;
     let mut res = client
@@ -426,12 +460,20 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err("安装包体积超出安全上限，已中止下载".into());
     }
 
-    let dir = std::env::temp_dir().join("MuxMail-update");
+    // Create a unique per-attempt temp directory and exclusive new file to eliminate shared-path races.
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("MuxMail-update-{}-{nonce}", std::process::id()));
     fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时更新目录：{e}"))?;
     let dest = dir.join(&filename);
-    let mut file = File::create(&dest).map_err(|e| format!("无法写入安装包：{e}"))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+        .map_err(|e| format!("无法独占创建安装包文件：{e}"))?;
 
-    let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_reported: u64 = 0;
 
@@ -447,7 +489,6 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
             }
             file.write_all(&chunk)
                 .map_err(|e| format!("写入安装包失败：{e}"))?;
-            hasher.update(&chunk);
             if downloaded.saturating_sub(last_reported) >= 65_536 || downloaded == total {
                 last_reported = downloaded;
                 emit_progress(app, "downloading", downloaded, total, "正在下载安装包…");
@@ -461,7 +502,7 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
     drop(file);
 
     if let Err(err) = download_result {
-        let _ = fs::remove_file(&dest);
+        let _ = fs::remove_dir_all(&dir);
         emit_progress(app, "error", downloaded, total, err.clone());
         return Err(err);
     }
@@ -472,14 +513,49 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         downloaded,
         total,
         if resolved.info.signature_verified {
-            "发布者签名已验证，正在校验 SHA-256…"
+            "发布者签名已验证，正在锁定文件并校验 SHA-256…"
         } else {
-            "正在校验 SHA-256 完整性…"
+            "正在锁定文件并校验磁盘 SHA-256 完整性…"
         },
     );
+
+    // Reopen read-only with FILE_SHARE_READ only (forbidding concurrent write or delete)
+    // and compute SHA-256 directly over the exact on-disk file kept locked until spawn().
+    #[cfg(windows)]
+    let mut locked_file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .read(true)
+            .share_mode(0x0000_0001)
+            .open(&dest)
+            .map_err(|e| {
+                let _ = fs::remove_dir_all(&dir);
+                format!("无法锁定待校验安装包：{e}")
+            })?
+    };
+    #[cfg(not(windows))]
+    let mut locked_file = fs::File::open(&dest).map_err(|e| {
+        let _ = fs::remove_dir_all(&dir);
+        format!("无法读取待校验安装包：{e}")
+    })?;
+
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = locked_file.read(&mut buf).map_err(|e| {
+            let _ = fs::remove_dir_all(&dir);
+            format!("读取待校验安装包失败：{e}")
+        })?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+
     let actual_hash = hex_encode(&hasher.finalize());
     if actual_hash != expected_hash {
-        let _ = fs::remove_file(&dest);
+        drop(locked_file);
+        let _ = fs::remove_dir_all(&dir);
         let msg = "SHA-256 完整性校验失败，已删除损坏文件";
         emit_progress(app, "error", downloaded, total, msg);
         return Err(msg.into());
@@ -493,10 +569,10 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         "校验通过，正在无损更新并自动重启…",
     );
     let _ = app.save_window_state(geometry_flags());
-    Command::new(&dest)
-        .args(["/P", "/UPDATE", "/R"])
-        .spawn()
-        .map_err(|e| format!("无法启动更新安装程序：{e}"))?;
+    let spawn_res = Command::new(&dest).args(["/P", "/UPDATE", "/R"]).spawn();
+    // Release read-lock handle only AFTER process creation succeeds (or fails).
+    drop(locked_file);
+    spawn_res.map_err(|e| format!("无法启动更新安装程序：{e}"))?;
 
     app.exit(0);
     Ok(())

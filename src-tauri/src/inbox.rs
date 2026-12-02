@@ -80,7 +80,8 @@ pub(crate) async fn temp_pages(
                         address: Some(b.info.address.clone()),
                         message: "地址凭证 (JWT) 已失效，可重新导入".into(),
                     });
-                    invalid.push((b.info.address, b.jwt().to_owned()));
+                    let jwt = b.jwt().to_owned();
+                    invalid.push((b.info.address, jwt));
                 }
                 Ok((b, Err(message))) => errors.push(ServiceError {
                     source: Source::Temp,

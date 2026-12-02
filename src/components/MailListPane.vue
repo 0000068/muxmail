@@ -22,14 +22,18 @@ import {
   destroy,
   exitBatchMode,
   forwardMail,
+  isOutgoingMail,
   isStarred,
   mark,
   markAllVisibleRead,
   openSettings,
+  ownAddressOf,
+  peerAddressOf,
   prefs,
   refresh,
   remove,
   searchHistory,
+  selected as activeMail,
   selectMail,
   toggleBatchMode,
   toggleCheckAllVisible,
@@ -152,12 +156,36 @@ function rowHeadline(m: UnifiedMail): string {
 
 function rowSecondaryLine(m: UnifiedMail): string {
   if (hasRealSubject(m)) {
-    return preview(m) || "（无正文预览）";
+    return (
+      preview(m) ||
+      (m.attachments?.length ? `📎 ${m.attachments.length} 个附件` : "")
+    );
   }
   if (m.recipient && s.kind === 1) return `收件至 ${m.recipient}`;
-  if (m.senderAddress) return m.senderAddress;
-  return "（无主题邮件）";
+  if (m.attachments?.length) return `📎 ${m.attachments.length} 个附件`;
+  return "";
 }
+
+// If the currently active message in the reader is an outgoing reply (from sentPool)
+// that isn't directly listed in the inbox view, mark the latest matching inbox row
+// in that conversation so the list never loses visual orientation.
+const fallbackActiveKey = computed(() => {
+  const cur = activeMail.value;
+  if (!cur || s.batchMode) return "";
+  const curKey = keyOf(cur);
+  if (visible.value.some((x) => keyOf(x) === curKey)) return "";
+  if (!isOutgoingMail(cur)) return "";
+  const peer = peerAddressOf(cur);
+  const own = ownAddressOf(cur);
+  if (!peer || !own) return "";
+  const match = visible.value.find(
+    (x) =>
+      x.source === cur.source &&
+      peerAddressOf(x) === peer &&
+      ownAddressOf(x) === own,
+  );
+  return match ? keyOf(match) : "";
+});
 
 const allVisibleChecked = computed(
   () =>
@@ -591,6 +619,10 @@ async function finish() {
           class="mail-row"
           :class="{
             selected: !s.batchMode && s.selected === keyOf(m),
+            'thread-active':
+              !s.batchMode &&
+              s.selected !== keyOf(m) &&
+              fallbackActiveKey === keyOf(m),
             checked: s.batchMode && s.checkedKeys.includes(keyOf(m)),
             unread: m.unread,
             'has-otp': Boolean(codeOf(m)),
@@ -674,7 +706,9 @@ async function finish() {
               >
                 {{ sourceLabel(m, s.kind === 1) }}
               </span>
-              <span class="mail-preview">{{ rowSecondaryLine(m) }}</span>
+              <span v-if="rowSecondaryLine(m)" class="mail-preview">
+                {{ rowSecondaryLine(m) }}
+              </span>
             </span>
           </span>
 

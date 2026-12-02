@@ -1,14 +1,14 @@
 /*
- * MuxMail v1.7 · Flagship Desktop Design System
- * Light: Porcelain White × Cool Slate Mist (Apple Mail × Telegram macOS × Linear)
- * Dark:  Soft Obsidian-Slate (breathable matte depth, zero harsh glare)
+ * MuxMail v1.9 · Flagship Desktop Design System
+ * Light: Crisp Porcelain × Luminous Sky Mist × Telegram Cobalt (Apple Mail × Telegram macOS × Linear)
+ * Dark:  Velvet Obsidian-Slate × Deep Sapphire (breathable matte contrast, zero harsh glare)
  */
 :root,
 [data-theme="light"] {
   color-scheme: light;
   /* 3-Column Architectural Surface Rhythm */
-  --salt-bg: #f4f5f7;
-  --salt-pane: #f4f5f7;
+  --salt-bg: #f2f4f8;
+  --salt-pane: #f2f4f8;
   --pane-list: #ffffff;
   --salt-canvas: #ffffff;
 
@@ -17,35 +17,37 @@
   --salt-sub-bg-solid: #ffffff;
   --salt-sub-bg-hover: rgba(15, 23, 42, 0.045);
   --salt-subtle-btn: #ffffff;
-  --salt-subtle-btn-hover: #f5f6f8;
+  --salt-subtle-btn-hover: #f7f9fc;
   --salt-well: rgba(15, 23, 42, 0.055);
-  --salt-well-hover: rgba(15, 23, 42, 0.09);
-  --salt-input: #f2f4f7;
+  --salt-well-hover: rgba(15, 23, 42, 0.095);
+  --salt-input: #f2f4f8;
   --salt-input-focus: #ffffff;
   --salt-popup: #ffffff;
   --salt-popup-solid: #ffffff;
-  --salt-popup-border: rgba(15, 23, 42, 0.1);
-  --salt-glass: rgba(255, 255, 255, 0.96);
-  --salt-scrim: rgba(15, 23, 42, 0.24);
+  --salt-popup-border: rgba(15, 23, 42, 0.09);
+  --salt-glass: rgba(255, 255, 255, 0.94);
+  --salt-scrim: rgba(15, 23, 42, 0.34);
 
-  /* Primary: Tailored Deep Ink-Slate (balanced weight, never harsh black brick) */
-  --salt-primary-bg: #242933;
-  --salt-primary-bg-hover: #333a47;
+  /* Primary: Luminous Signature Telegram/Apple Cobalt (WCAG AA >= 5.0:1 vs #fff) */
+  --salt-primary-bg: linear-gradient(180deg, #2973e6 0%, #1d60cf 100%);
+  --salt-primary-bg-solid: #2167da;
+  --salt-primary-bg-hover: linear-gradient(180deg, #2167da 0%, #1753b8 100%);
   --salt-primary-fg: #ffffff;
 
-  /* Restrained Nordic Slate Accent */
-  --salt-highlight: #33609e;
-  --salt-highlight-hover: #284e82;
-  --salt-highlight-text: #2c558f;
-  --salt-highlight-soft: rgba(51, 96, 158, 0.1);
-  --salt-highlight-soft-hover: rgba(51, 96, 158, 0.16);
-  --salt-highlight-ring: rgba(51, 96, 158, 0.16);
-  --salt-selected: #edf2f8;
+  /* Unified Cobalt Accent */
+  --salt-highlight: #2167da;
+  --salt-highlight-hover: #1956bd;
+  --salt-highlight-text: #1a58c2;
+  --salt-highlight-soft: rgba(33, 103, 218, 0.1);
+  --salt-highlight-soft-hover: rgba(33, 103, 218, 0.16);
+  --salt-highlight-ring: rgba(33, 103, 218, 0.2);
+  --salt-selected: #eaf2ff;
+  --salt-selected-subtle: #f4f8ff;
 
   /* Typography (WCAG AA >= 4.5:1 verified across surfaces) */
-  --salt-text: #161b22;
-  --salt-sub-text: #505a65;
-  --salt-tertiary-text: #5b6572;
+  --salt-text: #111827;
+  --salt-sub-text: #4b5563;
+  --salt-tertiary-text: #5e6775;
 
   /* Quiet Architectural Hairlines */
   --salt-stroke: rgba(15, 23, 42, 0.085);
@@ -53,61 +55,81 @@
   --salt-divider: rgba(15, 23, 42, 0.075);
 
   /* Refined Semantic Palette */
-  --salt-danger: #c63d35;
-  --salt-danger-soft: rgba(198, 61, 53, 0.1);
-  --salt-success: #258550;
-  --salt-success-soft: rgba(37, 133, 80, 0.12);
-  --salt-warning: #a86812;
-  --salt-warning-soft: rgba(168, 104, 18, 0.12);
-  --salt-star: #d49017;
-  --salt-star-soft: rgba(212, 144, 23, 0.13);
-  --salt-temp: #23786f;
-  --salt-temp-soft: rgba(35, 120, 111, 0.1);
-  --salt-chip-bg: rgba(15, 23, 42, 0.06);
-  --salt-chip-fg: #424a53;
+  --salt-danger: #d03830;
+  --salt-danger-soft: rgba(208, 56, 48, 0.1);
+  --salt-success: #16804b;
+  --salt-success-soft: rgba(22, 128, 75, 0.12);
+  --salt-warning: #a8640e;
+  --salt-warning-soft: rgba(168, 100, 14, 0.12);
+  --salt-star: #d98c12;
+  --salt-star-soft: rgba(217, 140, 18, 0.14);
+  --salt-temp: #0e8277;
+  --salt-temp-soft: rgba(14, 130, 119, 0.11);
+  --salt-chip-bg: rgba(15, 23, 42, 0.055);
+  --salt-chip-fg: #3e4756;
 
   /* Telegram Conversation Stage & Bubbles (Light) */
-  --chat-canvas: #f6f7f9;
+  --chat-canvas: linear-gradient(180deg, #eff3f8 0%, #e7edf6 100%);
   --chat-in-bg: #ffffff;
+  --chat-in-fg: #111827;
   --chat-in-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 0 0 1px rgba(15, 23, 42, 0.04);
-  --chat-out-bg: #e7f0fa;
-  --chat-out-shadow: 0 1px 2px rgba(30, 58, 110, 0.06);
-  --chat-date-bg: rgba(15, 23, 42, 0.065);
-  --chat-date-fg: #59636e;
+    0 1px 2px rgba(15, 23, 42, 0.065),
+    0 0 0 0.5px rgba(15, 23, 42, 0.055);
+  --chat-out-bg: linear-gradient(135deg, #2570e3 0%, #1b5ec9 100%);
+  --chat-out-fg: #ffffff;
+  --chat-out-meta: rgba(255, 255, 255, 0.86);
+  --chat-out-shadow:
+    0 2px 6px rgba(27, 94, 201, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --chat-date-bg: rgba(255, 255, 255, 0.84);
+  --chat-date-fg: #475569;
+  --chat-date-border: rgba(15, 23, 42, 0.07);
+  --chat-emoji-meta-bg: rgba(15, 23, 42, 0.48);
   --chat-dock-bg: #ffffff;
+  --chat-dock-strip: #f8fafd;
   --chat-dock-shadow:
-    0 2px 10px rgba(15, 23, 42, 0.06),
-    0 0 0 1px rgba(15, 23, 42, 0.08);
+    0 6px 22px rgba(15, 23, 42, 0.08),
+    0 1px 3px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(15, 23, 42, 0.075);
 
   /* Crisp Micro-Depth Shadows */
   --salt-shadow-sm: 0 0 0 1px rgba(15, 23, 42, 0.08);
   --salt-shadow-btn:
-    0 0 0 1px rgba(15, 23, 42, 0.095),
-    0 1px 1px rgba(15, 23, 42, 0.035);
+    0 0 0 1px rgba(15, 23, 42, 0.09),
+    0 1px 2px rgba(15, 23, 42, 0.04);
   --salt-shadow-btn-hover:
     0 0 0 1px rgba(15, 23, 42, 0.15),
-    0 1px 2px rgba(15, 23, 42, 0.06);
-  --salt-shadow-primary: 0 1px 2px rgba(15, 23, 42, 0.14);
-  --salt-shadow-primary-hover: 0 2px 5px rgba(15, 23, 42, 0.2);
+    0 2px 4px rgba(15, 23, 42, 0.06);
+  --salt-shadow-primary:
+    0 1px 2px rgba(24, 82, 180, 0.26),
+    0 4px 12px rgba(33, 103, 218, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --salt-shadow-primary-hover:
+    0 2px 4px rgba(24, 82, 180, 0.3),
+    0 6px 16px rgba(33, 103, 218, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --salt-shadow-stage: none;
   --salt-shadow-card:
-    0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 1px 2px rgba(15, 23, 42, 0.03);
-  --salt-shadow-selected: none;
+    0 0 0 1px rgba(15, 23, 42, 0.075),
+    0 1px 3px rgba(15, 23, 42, 0.035);
+  --salt-shadow-selected: inset 0 0 0 1px rgba(33, 103, 218, 0.16);
   --salt-shadow-pop:
     0 0 0 1px var(--salt-popup-border),
-    0 10px 28px rgba(15, 23, 42, 0.12);
+    0 14px 38px rgba(15, 23, 42, 0.15),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  --salt-shadow-modal:
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 24px 64px rgba(15, 23, 42, 0.2),
+    0 4px 14px rgba(15, 23, 42, 0.06);
   --salt-shadow-thumb:
-    0 0 0 1px rgba(15, 23, 42, 0.075),
-    0 1px 2px rgba(15, 23, 42, 0.05);
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 1px 3px rgba(15, 23, 42, 0.07);
 
   /* Crisp Radii */
   --salt-radius-sm: 6px;
-  --salt-radius-btn: 8px;
-  --salt-radius-card: 11px;
-  --salt-radius-modal: 14px;
+  --salt-radius-btn: 9px;
+  --salt-radius-card: 12px;
+  --salt-radius-modal: 16px;
   --salt-radius-pill: 999px;
 
   /* Motion */
@@ -118,46 +140,48 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  /* 3-Column Architectural Surface Rhythm (Soft Obsidian-Slate) */
-  --salt-bg: #1d2025;
-  --salt-pane: #1d2025;
-  --pane-list: #23262c;
-  --salt-canvas: #23262c;
+  /* 3-Column Architectural Surface Rhythm (Velvet Obsidian-Slate) */
+  --salt-bg: #161920;
+  --salt-pane: #161920;
+  --pane-list: #1d2129;
+  --salt-canvas: #1d2129;
 
   /* Elevated surfaces & controls */
-  --salt-sub-bg: #2a2e36;
-  --salt-sub-bg-solid: #2f343d;
+  --salt-sub-bg: #252a34;
+  --salt-sub-bg-solid: #282e39;
   --salt-sub-bg-hover: rgba(255, 255, 255, 0.06);
-  --salt-subtle-btn: #2f343d;
-  --salt-subtle-btn-hover: #383e49;
+  --salt-subtle-btn: #272c37;
+  --salt-subtle-btn-hover: #303745;
   --salt-well: rgba(255, 255, 255, 0.065);
-  --salt-well-hover: rgba(255, 255, 255, 0.1);
-  --salt-input: #2a2e36;
-  --salt-input-focus: #30353f;
-  --salt-popup: #2f343d;
-  --salt-popup-solid: #2f343d;
-  --salt-popup-border: rgba(255, 255, 255, 0.11);
-  --salt-glass: rgba(35, 38, 44, 0.96);
-  --salt-scrim: rgba(10, 12, 16, 0.54);
+  --salt-well-hover: rgba(255, 255, 255, 0.11);
+  --salt-input: #242934;
+  --salt-input-focus: #2a303d;
+  --salt-popup: #262b36;
+  --salt-popup-solid: #262b36;
+  --salt-popup-border: rgba(255, 255, 255, 0.1);
+  --salt-glass: rgba(29, 33, 41, 0.94);
+  --salt-scrim: rgba(7, 9, 13, 0.6);
 
-  /* Primary: Calm Soft Platinum */
-  --salt-primary-bg: #e6eaf0;
-  --salt-primary-bg-hover: #f3f5f8;
-  --salt-primary-fg: #191c22;
+  /* Primary: Refined Sapphire Cobalt */
+  --salt-primary-bg: linear-gradient(180deg, #3274dc 0%, #2661c2 100%);
+  --salt-primary-bg-solid: #2d6cd1;
+  --salt-primary-bg-hover: linear-gradient(180deg, #3d7ee5 0%, #2d6cd1 100%);
+  --salt-primary-fg: #ffffff;
 
-  /* Restrained Nordic Periwinkle Accent */
-  --salt-highlight: #7aa3e0;
-  --salt-highlight-hover: #90b4eb;
-  --salt-highlight-text: #94b7ed;
-  --salt-highlight-soft: rgba(122, 163, 224, 0.16);
-  --salt-highlight-soft-hover: rgba(122, 163, 224, 0.24);
-  --salt-highlight-ring: rgba(148, 183, 237, 0.22);
-  --salt-selected: #2f3540;
+  /* Luminous Sapphire Accent */
+  --salt-highlight: #5b96f2;
+  --salt-highlight-hover: #73a6f6;
+  --salt-highlight-text: #7fb0f8;
+  --salt-highlight-soft: rgba(91, 150, 242, 0.16);
+  --salt-highlight-soft-hover: rgba(91, 150, 242, 0.24);
+  --salt-highlight-ring: rgba(91, 150, 242, 0.26);
+  --salt-selected: #23334b;
+  --salt-selected-subtle: #202938;
 
   /* Typography (WCAG AA >= 4.5:1 verified across dark surfaces) */
-  --salt-text: #edf0f5;
-  --salt-sub-text: #c2cad4;
-  --salt-tertiary-text: #9ea8b6;
+  --salt-text: #f1f5f9;
+  --salt-sub-text: #b7c2d2;
+  --salt-tertiary-text: #8f9db0;
 
   /* Quiet Hairlines */
   --salt-stroke: rgba(255, 255, 255, 0.085);
@@ -165,53 +189,70 @@
   --salt-divider: rgba(255, 255, 255, 0.072);
 
   /* Refined Semantic Palette */
-  --salt-danger: #ee8c85;
-  --salt-danger-soft: rgba(238, 140, 133, 0.16);
-  --salt-success: #6ecf96;
-  --salt-success-soft: rgba(110, 207, 150, 0.16);
-  --salt-warning: #ecc066;
-  --salt-warning-soft: rgba(236, 192, 102, 0.16);
-  --salt-star: #efc05c;
-  --salt-star-soft: rgba(239, 192, 92, 0.16);
-  --salt-temp: #6cc9bc;
-  --salt-temp-soft: rgba(108, 201, 188, 0.16);
+  --salt-danger: #f0837b;
+  --salt-danger-soft: rgba(240, 131, 123, 0.16);
+  --salt-success: #5ed193;
+  --salt-success-soft: rgba(94, 209, 147, 0.16);
+  --salt-warning: #f0bf62;
+  --salt-warning-soft: rgba(240, 191, 98, 0.16);
+  --salt-star: #f2c057;
+  --salt-star-soft: rgba(242, 192, 87, 0.16);
+  --salt-temp: #56ccb8;
+  --salt-temp-soft: rgba(86, 204, 184, 0.15);
   --salt-chip-bg: rgba(255, 255, 255, 0.085);
-  --salt-chip-fg: #d6dce6;
+  --salt-chip-fg: #d6deea;
 
   /* Telegram Conversation Stage & Bubbles (Dark) */
-  --chat-canvas: #1b1e23;
-  --chat-in-bg: #2a2e36;
+  --chat-canvas: linear-gradient(180deg, #14171e 0%, #101319 100%);
+  --chat-in-bg: #222733;
+  --chat-in-fg: #f1f5f9;
   --chat-in-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.22),
-    0 0 0 1px rgba(255, 255, 255, 0.055);
-  --chat-out-bg: #2b415c;
-  --chat-out-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-  --chat-date-bg: rgba(255, 255, 255, 0.08);
-  --chat-date-fg: rgba(237, 240, 245, 0.68);
-  --chat-dock-bg: #272b33;
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(255, 255, 255, 0.075);
+  --chat-out-bg: linear-gradient(135deg, #2862ba 0%, #1f51a0 100%);
+  --chat-out-fg: #ffffff;
+  --chat-out-meta: rgba(255, 255, 255, 0.8);
+  --chat-out-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --chat-date-bg: rgba(34, 39, 51, 0.9);
+  --chat-date-fg: #a7b4c7;
+  --chat-date-border: rgba(255, 255, 255, 0.08);
+  --chat-emoji-meta-bg: rgba(15, 20, 30, 0.72);
+  --chat-dock-bg: #222733;
+  --chat-dock-strip: #1d222d;
   --chat-dock-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.26),
-    0 0 0 1px rgba(255, 255, 255, 0.09);
+    0 8px 26px rgba(0, 0, 0, 0.36),
+    0 0 0 1px rgba(255, 255, 255, 0.085);
 
   /* Crisp Dark Depth */
   --salt-shadow-sm: 0 0 0 1px var(--salt-stroke);
   --salt-shadow-btn:
     0 0 0 1px rgba(255, 255, 255, 0.095),
-    0 1px 2px rgba(0, 0, 0, 0.18);
+    0 1px 2px rgba(0, 0, 0, 0.22);
   --salt-shadow-btn-hover:
-    0 0 0 1px rgba(255, 255, 255, 0.15),
-    0 1px 3px rgba(0, 0, 0, 0.24);
-  --salt-shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.22);
-  --salt-shadow-primary-hover: 0 2px 5px rgba(0, 0, 0, 0.28);
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 2px 5px rgba(0, 0, 0, 0.28);
+  --salt-shadow-primary:
+    0 1px 3px rgba(0, 0, 0, 0.34),
+    0 4px 12px rgba(38, 97, 194, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --salt-shadow-primary-hover:
+    0 2px 5px rgba(0, 0, 0, 0.38),
+    0 6px 16px rgba(45, 108, 209, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   --salt-shadow-stage: none;
   --salt-shadow-card:
     0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 1px 3px rgba(0, 0, 0, 0.14);
-  --salt-shadow-selected: none;
+    0 2px 6px rgba(0, 0, 0, 0.18);
+  --salt-shadow-selected: inset 0 0 0 1px rgba(91, 150, 242, 0.28);
   --salt-shadow-pop:
     0 0 0 1px var(--salt-popup-border),
-    0 12px 32px rgba(0, 0, 0, 0.38);
+    0 16px 42px rgba(0, 0, 0, 0.48);
+  --salt-shadow-modal:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 28px 70px rgba(0, 0, 0, 0.58);
   --salt-shadow-thumb:
     0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 1px 2px rgba(0, 0, 0, 0.2);
+    0 1px 3px rgba(0, 0, 0, 0.26);
 }

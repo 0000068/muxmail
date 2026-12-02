@@ -64,14 +64,29 @@ export function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-// Calibrated Morandi hues that adapt smoothly across Light and Dark surfaces.
+// Curated Telegram/Apple-grade jewel gradients (crisp white initial, zero washed-out pastels).
+const AVATAR_GRADIENTS: readonly [string, string][] = [
+  ["#3B82F6", "#2563EB"], // Cobalt
+  ["#6366F1", "#4F46E5"], // Indigo
+  ["#10B981", "#059669"], // Emerald
+  ["#F43F5E", "#E11D48"], // Rose
+  ["#F59E0B", "#D97706"], // Amber
+  ["#8B5CF6", "#7C3AED"], // Violet
+  ["#0EA5E9", "#0284C7"], // Sky
+  ["#EC4899", "#DB2777"], // Berry
+];
+
 export function avatarStyle(name: string, isTemp: boolean) {
   if (isTemp) {
-    return { "--av-h": "194" } as Record<string, string>;
+    return {
+      "--av-from": "#14B8A6",
+      "--av-to": "#0D9488",
+    } as Record<string, string>;
   }
   let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return { "--av-h": String(h) } as Record<string, string>;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const [from, to] = AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
+  return { "--av-from": from, "--av-to": to } as Record<string, string>;
 }
 
 export function safeLink(raw: string, httpsOnly = false) {

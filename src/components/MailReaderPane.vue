@@ -276,7 +276,7 @@ const renderBubbles = computed<RenderBubble[]>(() => {
     );
     const emojiOnly =
       !rich && !meaningfulSubj && !atts.length && isEmojiOnly(plainText);
-    const inlineMeta = !rich && !atts.length;
+    const inlineMeta = !rich && !atts.length && !emojiOnly;
 
     return {
       mail,
@@ -449,10 +449,10 @@ const replyContext = computed(() => {
         null
       : null);
   const rawSubj = (mail.subject || "").trim();
-  const cleanSubj =
-    !rawSubj || rawSubj === "无主题" || rawSubj === "(无主题)"
-      ? "无主题"
-      : rawSubj;
+  const normSubj = normalizeSubject(rawSubj);
+  const hasSubject = Boolean(
+    normSubj && normSubj !== "无主题" && normSubj !== "(无主题)",
+  );
   return {
     mail,
     draftKey: `${ownerScopeKey()}|${keyOf(mail)}`,
@@ -461,7 +461,8 @@ const replyContext = computed(() => {
     replyEmailId: mail.id > 0 ? mail.id : null,
     to: peerAddress.value,
     subject: replySubject(mail.subject),
-    subjectDisplay: cleanSubj,
+    hasSubject,
+    subjectDisplay: hasSubject ? rawSubj : "",
   };
 });
 
@@ -691,9 +692,6 @@ onBeforeUnmount(() => {
           <div class="chat-peer-meta">
             <div class="chat-peer-top">
               <strong class="truncate">{{ peerName }}</strong>
-              <span v-if="totalPeerCount > 1" class="chat-peer-count tabular">
-                {{ totalPeerCount }}
-              </span>
             </div>
             <div class="chat-peer-sub">
               <button
@@ -715,6 +713,12 @@ onBeforeUnmount(() => {
                 class="chat-via truncate"
               >
                 · {{ headerChannelShort }}
+              </span>
+              <span
+                v-if="totalPeerCount > 1 && !isCompactHeader"
+                class="chat-via tabular"
+              >
+                · {{ totalPeerCount }} 封往来
               </span>
             </div>
           </div>
@@ -1162,7 +1166,7 @@ onBeforeUnmount(() => {
                       aria-hidden="true"
                     >
                       <span v-if="isStarred(b.mail)">★</span>
-                      <span v-if="b.mail.unread">未读</span>
+                      <span v-if="b.direction === 'in' && b.mail.unread">未读</span>
                       <span>{{ b.clock }}</span>
                       <span v-if="b.direction === 'out'">✓</span>
                     </span>
@@ -1200,14 +1204,23 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <div class="bubble-meta" :class="{ inline: b.inlineMeta }">
+                  <div
+                    class="bubble-meta"
+                    :class="{
+                      inline: b.inlineMeta,
+                      'emoji-meta': b.emojiOnly,
+                    }"
+                  >
                     <Icon
                       v-if="isStarred(b.mail)"
                       name="star-filled"
                       :size="10.5"
                       class="star-indicator"
                     />
-                    <span v-if="b.mail.unread" class="bubble-unread-tag">
+                    <span
+                      v-if="b.direction === 'in' && b.mail.unread"
+                      class="bubble-unread-tag"
+                    >
                       未读
                     </span>
                     <time class="tabular">{{ b.clock }}</time>
@@ -1339,74 +1352,86 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="tg-reply-context">
-            <template v-if="replyContext.needsAccountPick">
-              <label class="tg-pick-label" for="quick-account-pick">
-                发件身份未匹配，请选择：
-              </label>
-              <select
-                id="quick-account-pick"
-                v-model="manualReplyAccountId"
-                class="tg-pick-select"
+          <div class="tg-composer-card">
+            <div class="tg-reply-context">
+              <div class="tg-context-left">
+                <Icon name="reply" :size="12" class="tg-context-icon" />
+                <template v-if="replyContext.needsAccountPick">
+                  <label class="tg-pick-label" for="quick-account-pick">
+                    选择发件邮箱：
+                  </label>
+                  <select
+                    id="quick-account-pick"
+                    v-model="manualReplyAccountId"
+                    class="tg-pick-select"
+                  >
+                    <option :value="null">请选择发件邮箱…</option>
+                    <option
+                      v-for="acc in s.accounts"
+                      :key="acc.accountId"
+                      :value="acc.accountId"
+                    >
+                      {{ acc.email }}
+                    </option>
+                  </select>
+                </template>
+                <template v-else>
+                  <span
+                    class="tg-context-pill truncate"
+                    :title="`将使用 ${replyContext.account?.email || '未选择'} 发件`"
+                  >
+                    {{ replyContext.account?.email || "未确定账号" }}
+                  </span>
+                  <span
+                    v-if="replyContext.hasSubject"
+                    class="tg-context-subj truncate"
+                    :title="replyContext.subjectDisplay"
+                  >
+                    · {{ replyContext.subjectDisplay }}
+                  </span>
+                </template>
+              </div>
+              <button
+                type="button"
+                class="ghost tg-expand-btn"
+                title="展开完整写信弹窗（支持抄送、密送与附件）"
+                aria-label="完整写信"
+                @click="expandToCompose"
               >
-                <option :value="null">请选择发件邮箱…</option>
-                <option
-                  v-for="acc in s.accounts"
-                  :key="acc.accountId"
-                  :value="acc.accountId"
-                >
-                  {{ acc.email }}
-                </option>
-              </select>
-            </template>
-            <span
-              v-else
-              class="tg-context-line truncate"
-              :title="`从 ${replyContext.account?.email || '未选择'} 回复《${replyContext.subjectDisplay}》`"
-            >
-              从
-              <strong>{{ replyContext.account?.email || "未确定账号" }}</strong>
-              回复《{{ replyContext.subjectDisplay }}》
-            </span>
-          </div>
+                <Icon name="expand" :size="12" />
+                <span>完整写信</span>
+              </button>
+            </div>
 
-          <div class="tg-composer-dock">
-            <EmojiPicker :disabled="s.sending" @select="insertQuickEmoji" />
-            <textarea
-              ref="quickInput"
-              v-model="quickText"
-              rows="1"
-              class="tg-dock-input scroll"
-              :disabled="s.sending"
-              :placeholder="`回复 ${peerName}… (Ctrl+Enter 发送)`"
-              @input="resizeQuickInput"
-              @keydown="onQuickKeydown"
-            />
-            <button
-              type="button"
-              class="icon-btn tg-dock-btn"
-              title="展开完整写信弹窗（支持抄送、密送与附件）"
-              aria-label="完整写信"
-              @click="expandToCompose"
-            >
-              <Icon name="expand" :size="14" />
-            </button>
-            <button
-              type="button"
-              class="primary tg-dock-send"
-              :disabled="
-                s.sending || !quickText.trim() || !replyContext.account
-              "
-              title="发送回复 (Ctrl+Enter)"
-              aria-label="发送回复"
-              @click="submitQuickReply"
-            >
-              <Icon
-                :name="s.sending ? 'refresh' : 'send'"
-                :size="14"
-                :class="{ spin: s.sending }"
+            <div class="tg-composer-dock">
+              <EmojiPicker :disabled="s.sending" @select="insertQuickEmoji" />
+              <textarea
+                ref="quickInput"
+                v-model="quickText"
+                rows="1"
+                class="tg-dock-input scroll"
+                :disabled="s.sending"
+                :placeholder="`回复 ${peerName}… (Ctrl+Enter 发送)`"
+                @input="resizeQuickInput"
+                @keydown="onQuickKeydown"
               />
-            </button>
+              <button
+                type="button"
+                class="primary tg-dock-send"
+                :disabled="
+                  s.sending || !quickText.trim() || !replyContext.account
+                "
+                title="发送回复 (Ctrl+Enter)"
+                aria-label="发送回复"
+                @click="submitQuickReply"
+              >
+                <Icon
+                  :name="s.sending ? 'refresh' : 'send'"
+                  :size="14"
+                  :class="{ spin: s.sending }"
+                />
+              </button>
+            </div>
           </div>
         </footer>
       </div>

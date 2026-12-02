@@ -45,6 +45,7 @@ export type IconName =
   | "sidebar"
   | "check-square"
   | "check-double"
+  | "reply"
   | "forward"
   | "sort-desc"
   | "sort-asc"
@@ -234,6 +235,10 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
     <template v-else-if="name === 'check-double'">
       <path d="m2.5 12.5 4 4L16 7" />
       <path d="m11.5 16.5 9.5-9.5" />
+    </template>
+    <template v-else-if="name === 'reply'">
+      <path d="m9 6-6 5.5L9 17" />
+      <path d="M3 11.5h11a6 6 0 0 1 6 6V19" />
     </template>
     <template v-else-if="name === 'forward'">
       <path d="m15 6 6 5.5-6 5.5" />

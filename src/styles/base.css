@@ -1133,9 +1133,11 @@ fieldset {
 
 .rail-compose-btn {
   width: 100%;
-  height: 34px;
-  border-radius: 9px;
+  height: 36px;
+  border-radius: 10px;
   font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .rail-scroll {
@@ -1301,40 +1303,56 @@ fieldset {
   position: relative;
   display: flex;
   align-items: stretch;
-  margin: 1px 0 4px;
+  margin: 2px 0 6px;
+  border-radius: 10px;
+  background: var(--salt-subtle-btn);
+  box-shadow: var(--salt-shadow-btn);
+  overflow: hidden;
+  transition:
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+}
+
+.rail-temp-gen:hover {
+  box-shadow: var(--salt-shadow-btn-hover);
 }
 
 .rail-gen-main {
   flex: 1;
   min-width: 0;
-  height: 31px;
+  height: 33px;
   padding: 0 10px;
-  border-radius: var(--salt-radius-btn) 0 0 var(--salt-radius-btn);
-  background: var(--salt-well);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   color: var(--salt-text);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 560;
+}
+
+.rail-gen-main:not(.primary) .icon {
+  color: var(--salt-temp);
 }
 
 .rail-gen-main:hover:not(:disabled):not(.primary) {
-  background: var(--salt-well-hover);
+  background: var(--salt-temp-soft);
   box-shadow: none;
+  color: var(--salt-temp);
 }
 
 .rail-gen-caret {
-  width: 28px;
-  height: 31px;
+  width: 29px;
+  height: 33px;
   padding: 0;
-  border-radius: 0 var(--salt-radius-btn) var(--salt-radius-btn) 0;
-  background: var(--salt-well);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
   border-left: 1px solid var(--salt-divider);
 }
 
 .rail-gen-caret:hover:not(:disabled):not(.primary) {
-  background: var(--salt-well-hover);
+  background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
 }
@@ -1874,13 +1892,37 @@ fieldset {
   align-items: center;
   gap: 11px;
   width: 100%;
-  padding: 9px 10px;
-  border-radius: 10px;
+  padding: 10px 11px 10px 12px;
+  border-radius: 11px;
   background: transparent;
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition: background 0.14s ease;
+  transition:
+    background 0.14s ease,
+    box-shadow 0.16s ease;
+}
+
+.mail-row::after {
+  content: "";
+  position: absolute;
+  left: 56px;
+  right: 12px;
+  bottom: -1.5px;
+  height: 1px;
+  background: var(--salt-divider);
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.mail-row:last-child::after,
+.mail-row:hover::after,
+.mail-row.selected::after,
+.mail-row.thread-active::after,
+.mail-row:has(+ .mail-row:hover)::after,
+.mail-row:has(+ .mail-row.selected)::after,
+.mail-row:has(+ .mail-row.thread-active)::after {
+  opacity: 0;
 }
 
 .mail-row:focus-visible {
@@ -1895,6 +1937,35 @@ fieldset {
 .mail-row.selected,
 .mail-row.selected:hover {
   background: var(--salt-selected);
+  box-shadow: var(--salt-shadow-selected);
+}
+
+.mail-row.selected::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 13px;
+  bottom: 13px;
+  width: 3px;
+  border-radius: 99px;
+  background: var(--salt-highlight);
+}
+
+.mail-row.thread-active {
+  background: var(--salt-selected-subtle);
+  box-shadow: inset 0 0 0 1px var(--salt-stroke);
+}
+
+.mail-row.thread-active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 14px;
+  bottom: 14px;
+  width: 2.5px;
+  border-radius: 99px;
+  background: var(--salt-highlight);
+  opacity: 0.55;
 }
 
 .mail-sender-wrap {
@@ -1977,7 +2048,7 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Tactile Editorial Avatar */
+/* Curated Telegram/Apple-Grade Jewel Gradient Avatar */
 .avatar {
   position: relative;
   width: 38px;
@@ -1987,14 +2058,24 @@ fieldset {
   display: grid;
   place-items: center;
   font-size: 14.5px;
-  font-weight: 600;
-  background: hsl(var(--av-h, 210) 42% 90%);
-  color: hsl(var(--av-h, 210) 45% 32%);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  background: linear-gradient(
+    150deg,
+    var(--av-from, #3b82f6) 0%,
+    var(--av-to, #2563eb) 100%
+  );
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
 [data-theme="dark"] .avatar {
-  background: hsl(var(--av-h, 210) 30% 28%);
-  color: hsl(var(--av-h, 210) 68% 82%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
 .avatar-sm {
@@ -2004,9 +2085,9 @@ fieldset {
 }
 
 .avatar-list {
-  width: 34px;
-  height: 34px;
-  font-size: 13px;
+  width: 36px;
+  height: 36px;
+  font-size: 13.5px;
 }
 
 .avatar-badge {
@@ -2018,9 +2099,14 @@ fieldset {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--salt-pane);
+  background: var(--pane-list);
   color: var(--salt-temp);
-  box-shadow: 0 0 0 2px var(--salt-pane);
+  box-shadow: 0 0 0 2px var(--pane-list);
+}
+
+.mail-row.selected .avatar-badge {
+  background: var(--salt-selected);
+  box-shadow: 0 0 0 2px var(--salt-selected);
 }
 
 .mail-lines {
@@ -2575,11 +2661,11 @@ fieldset {
   box-shadow: none;
 }
 
-/* ==================== Flagship Telegram Conversation Reader (v1.7.0) ==================== */
+/* ==================== Flagship Telegram Conversation Reader (v1.9.0) ==================== */
 .chat-header {
   flex: none;
-  height: 54px;
-  padding: 0 16px;
+  height: 58px;
+  padding: 0 18px;
   background: var(--pane-list);
   border-bottom: 1px solid var(--salt-divider);
   display: flex;
@@ -2596,29 +2682,29 @@ fieldset {
 .chat-peer {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 140px;
   flex: 1;
   overflow: hidden;
 }
 
 .avatar-chat {
-  width: 34px;
-  height: 34px;
-  font-size: 13.5px;
+  width: 36px;
+  height: 36px;
+  font-size: 14px;
 }
 
 .avatar-bubble {
-  width: 26px;
-  height: 26px;
-  font-size: 11px;
+  width: 28px;
+  height: 28px;
+  font-size: 11.5px;
 }
 
 .chat-peer-meta {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .chat-peer-top {
@@ -2629,23 +2715,11 @@ fieldset {
 }
 
 .chat-peer-top strong {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 14.5px;
+  font-weight: 660;
   color: var(--salt-text);
-  letter-spacing: -0.01em;
-}
-
-.chat-peer-count {
-  flex: none;
-  padding: 0 6px;
-  height: 17px;
-  border-radius: var(--salt-radius-pill);
-  background: var(--salt-well);
-  color: var(--salt-sub-text);
-  font-size: 10.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 
 .chat-peer-sub {
@@ -2653,7 +2727,7 @@ fieldset {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--salt-sub-text);
 }
 
@@ -2892,20 +2966,76 @@ fieldset {
   background: var(--salt-primary-bg-hover);
 }
 
-/* Locked Reply Context Strip & Uncertain Send Recovery Banner */
-.tg-reply-context {
+/* Unified Elevated Composer Card & Context Strip */
+.tg-composer-card {
   width: min(820px, 100%);
-  margin: 0 auto 6px;
-  padding: 0 6px;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: var(--chat-dock-bg);
+  box-shadow: var(--chat-dock-shadow);
+  overflow: hidden;
+  transition: box-shadow 0.18s ease;
+}
+
+.tg-composer-card:focus-within {
+  box-shadow:
+    0 8px 26px rgba(33, 103, 218, 0.11),
+    0 0 0 1.5px var(--salt-highlight-ring);
+}
+
+.tg-reply-context {
+  min-height: 33px;
+  padding: 4px 8px 4px 12px;
+  background: var(--chat-dock-strip);
+  border-bottom: 1px solid var(--salt-divider);
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
   color: var(--salt-sub-text);
 }
 
-.tg-context-line strong {
+.tg-context-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tg-context-icon {
+  color: var(--salt-highlight-text);
+  opacity: 0.85;
+  flex: none;
+}
+
+.tg-context-pill {
+  padding: 1.5px 8px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--salt-highlight-soft);
+  color: var(--salt-highlight-text);
+  font-size: 11.5px;
   font-weight: 600;
+  max-width: 240px;
+}
+
+.tg-context-subj {
+  color: var(--salt-sub-text);
+  min-width: 0;
+}
+
+.tg-expand-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--salt-sub-text);
+  flex: none;
+  gap: 4px;
+}
+
+.tg-expand-btn:hover:not(:disabled) {
   color: var(--salt-text);
 }
 
@@ -2980,7 +3110,7 @@ fieldset {
 .chat-date-divider {
   display: flex;
   justify-content: center;
-  margin: 14px 0 8px;
+  margin: 16px 0 9px;
 }
 
 .chat-date-divider:first-child {
@@ -2988,12 +3118,16 @@ fieldset {
 }
 
 .chat-date-pill {
-  padding: 3px 11px;
+  padding: 3px 12px;
   border-radius: var(--salt-radius-pill);
   background: var(--chat-date-bg);
+  border: 0.5px solid var(--chat-date-border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  backdrop-filter: blur(8px);
   color: var(--chat-date-fg);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 560;
+  letter-spacing: 0.01em;
 }
 
 .chat-msg-row {
@@ -3004,7 +3138,7 @@ fieldset {
 }
 
 .chat-msg-row.group-first {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .chat-msg-row.in {
@@ -3017,7 +3151,7 @@ fieldset {
 }
 
 .chat-avatar-col {
-  width: 26px;
+  width: 28px;
   flex: none;
   display: flex;
   align-items: flex-end;
@@ -3028,55 +3162,134 @@ fieldset {
   position: relative;
   width: fit-content;
   max-width: min(74%, 520px);
-  padding: 8px 12px;
-  border-radius: 16px;
+  padding: 9px 13px;
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   cursor: default;
-  transition: box-shadow 0.16s ease;
+  transition:
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
 }
 
 .chat-bubble.rich {
   width: min(92%, 690px);
   max-width: min(92%, 690px);
-  padding: 12px 14px 9px;
+  padding: 13px 15px 10px;
 }
 
-.chat-bubble.emoji-bubble {
-  padding: 6px 12px 8px;
-}
-
+/* Organic Telegram-style grouped bubble corner rhythm */
 .chat-bubble.in {
   background: var(--chat-in-bg);
-  border-bottom-left-radius: 6px;
+  color: var(--chat-in-fg);
   box-shadow: var(--chat-in-shadow);
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+
+.chat-msg-row.in.group-first .chat-bubble.in {
+  border-top-left-radius: 18px;
 }
 
 .chat-bubble.in.tail-in {
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: 5px;
 }
 
 .chat-bubble.out {
   background: var(--chat-out-bg);
-  border-bottom-right-radius: 6px;
+  color: var(--chat-out-fg);
   box-shadow: var(--chat-out-shadow);
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
+}
+
+.chat-msg-row.out.group-first .chat-bubble.out {
+  border-top-right-radius: 18px;
 }
 
 .chat-bubble.out.tail-out {
-  border-bottom-right-radius: 4px;
+  border-bottom-right-radius: 5px;
 }
 
-.chat-bubble.selected {
-  box-shadow:
-    0 2px 10px rgba(51, 96, 158, 0.1),
-    0 0 0 1px rgba(51, 96, 158, 0.2);
+.chat-bubble.out .bubble-text {
+  color: var(--chat-out-fg);
 }
 
-[data-theme="dark"] .chat-bubble.selected {
+.chat-bubble.out .bubble-text a {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chat-bubble.out .bubble-subject {
+  color: #ffffff;
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+}
+
+.chat-bubble.out .bubble-meta {
+  color: var(--chat-out-meta);
+}
+
+.chat-bubble.out .bubble-meta time,
+.chat-bubble.out .bubble-sent-tick {
+  color: var(--chat-out-meta);
+}
+
+.chat-bubble.out .bubble-rich-body {
+  background: var(--pane-list);
+  color: var(--salt-text);
+  border-radius: 11px;
+  padding: 10px 12px;
+  margin: 2px 0 0;
+}
+
+.chat-bubble.out .bubble-att-row {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.chat-bubble.out .bubble-att-row .muted {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* Borderless Floating Telegram-Style Emoji Messages */
+.chat-bubble.emoji-bubble {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 0 0 !important;
+  gap: 5px;
+  align-items: flex-start;
+}
+
+.chat-bubble.out.emoji-bubble {
+  align-items: flex-end;
+}
+
+.chat-bubble.in.selected {
   box-shadow:
-    0 3px 12px rgba(0, 0, 0, 0.28),
-    0 0 0 1px rgba(148, 183, 237, 0.26);
+    0 3px 12px rgba(33, 103, 218, 0.14),
+    0 0 0 1.5px rgba(33, 103, 218, 0.34);
+}
+
+.chat-bubble.out.selected {
+  box-shadow:
+    var(--chat-out-shadow),
+    0 0 0 2px rgba(255, 255, 255, 0.85),
+    0 0 0 4px rgba(33, 103, 218, 0.42);
+}
+
+[data-theme="dark"] .chat-bubble.in.selected {
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.34),
+    0 0 0 1.5px rgba(91, 150, 242, 0.45);
+}
+
+[data-theme="dark"] .chat-bubble.out.selected {
+  box-shadow:
+    var(--chat-out-shadow),
+    0 0 0 2px rgba(22, 25, 32, 0.9),
+    0 0 0 4px rgba(91, 150, 242, 0.52);
 }
 
 .bubble-subject {
@@ -3092,7 +3305,7 @@ fieldset {
 
 .bubble-text {
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.54;
   color: var(--salt-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3100,8 +3313,24 @@ fieldset {
 }
 
 .bubble-text.emoji-only {
-  font-size: 28px;
-  line-height: 1.18;
+  font-size: 40px;
+  line-height: 1.12;
+  padding: 0 2px;
+  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.14));
+}
+
+.chat-bubble.emoji-bubble .bubble-meta.emoji-meta {
+  align-self: flex-end;
+  padding: 2px 7px;
+  border-radius: var(--salt-radius-pill);
+  background: var(--chat-emoji-meta-bg);
+  color: #ffffff;
+  backdrop-filter: blur(6px);
+}
+
+.chat-bubble.emoji-bubble .bubble-meta.emoji-meta time,
+.chat-bubble.emoji-bubble .bubble-meta.emoji-meta .bubble-sent-tick {
+  color: #ffffff;
 }
 
 .bubble-text a {
@@ -3226,10 +3455,15 @@ fieldset {
   user-select: none;
 }
 
+.bubble-meta time {
+  color: inherit;
+  font-size: inherit;
+}
+
 .bubble-meta.inline {
   position: absolute;
-  right: 11px;
-  bottom: 7px;
+  right: 12px;
+  bottom: 8px;
 }
 
 .bubble-unread-tag {
@@ -3303,32 +3537,20 @@ fieldset {
 
 .tg-composer-wrap {
   flex: none;
-  padding: 6px clamp(16px, 3.2vw, 32px) 14px;
+  padding: 6px clamp(16px, 3.2vw, 32px) 16px;
 }
 
 .tg-composer-dock {
-  width: min(820px, 100%);
-  margin: 0 auto;
   display: flex;
   align-items: flex-end;
-  gap: 5px;
-  padding: 6px 7px 6px 8px;
-  border-radius: 14px;
-  background: var(--chat-dock-bg);
-  box-shadow: var(--chat-dock-shadow);
-  transition: box-shadow 0.16s ease;
-}
-
-.tg-composer-dock:focus-within {
-  box-shadow:
-    0 3px 14px rgba(15, 23, 42, 0.08),
-    0 0 0 1.5px var(--salt-highlight-ring);
+  gap: 6px;
+  padding: 7px 8px 7px 9px;
 }
 
 .tg-composer-dock .emoji-trigger {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
 }
 
 .tg-dock-input {
@@ -3336,7 +3558,7 @@ fieldset {
   min-width: 0;
   min-height: 22px;
   max-height: 116px;
-  padding: 5px 4px;
+  padding: 6px 4px;
   border: 0;
   background: transparent;
   color: var(--salt-text);
@@ -3353,33 +3575,19 @@ fieldset {
   outline: none;
 }
 
-.tg-dock-from {
-  flex: none;
-  align-self: center;
-  max-width: 90px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--salt-well);
-  color: var(--salt-sub-text);
-  font-size: 11px;
-  font-weight: 550;
-  user-select: none;
-}
-
-.tg-dock-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  flex: none;
-  color: var(--salt-sub-text);
-}
-
 .tg-dock-send {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border-radius: 50%;
   flex: none;
+}
+
+.tg-dock-send:disabled {
+  background: var(--salt-well);
+  color: var(--salt-tertiary-text);
+  box-shadow: none;
+  opacity: 0.9;
 }
 
 .paper {
@@ -4183,8 +4391,8 @@ fieldset {
 }
 
 .salt-checkbox.on {
-  border-color: var(--salt-primary-bg);
-  background: var(--salt-primary-bg);
+  border-color: var(--salt-primary-bg-solid);
+  background: var(--salt-primary-bg-solid);
 }
 
 /* Starred indicators & button */
@@ -4397,6 +4605,7 @@ fieldset {
 .overlay {
   padding: 20px;
   z-index: 40;
+  backdrop-filter: blur(5px);
 }
 
 .drawer {
@@ -4530,17 +4739,18 @@ fieldset {
 .modal {
   width: min(760px, 100%);
   max-height: 100%;
-  padding: 18px 20px;
+  padding: 20px 22px;
   border-radius: var(--salt-radius-modal);
   background: var(--salt-bg);
-  box-shadow: var(--salt-shadow-pop);
+  box-shadow: var(--salt-shadow-modal);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .modal.small {
   width: min(420px, 100%);
+  background: var(--pane-list);
 }
 
 .modal-head {

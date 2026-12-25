@@ -145,7 +145,7 @@ pub fn disconnect_cloud_mail(
         Ok(())
     })?;
     http.clear_backoff(RateSlot::Cloud);
-    notifier.clear(&app);
+    notifier.clear_source(&app, Source::Cloud);
     sync.wake();
     Ok(())
 }
@@ -217,7 +217,7 @@ pub fn disconnect_temp_mail(
         Ok(())
     })?;
     http.clear_backoff(RateSlot::Temp);
-    notifier.clear(&app);
+    notifier.clear_source(&app, Source::Temp);
     sync.wake();
     Ok(())
 }
@@ -287,7 +287,7 @@ pub async fn fetch_unified_inbox(
     )
     .await?;
 
-    let out = fetched.inbox;
+    let mut out = fetched.inbox;
     let cloud_err = out
         .errors
         .iter()
@@ -300,38 +300,55 @@ pub async fn fetch_unified_inbox(
         .map(|e| e.message.clone());
 
     // Atomically verify connection epochs under Store's lock before committing cache or sync status,
-    // preventing an in-flight response from contaminating a newly switched account's cache.
-    let (dnd, still_current) = store.with_lock(|cur| {
-        let cloud_same = cur.cloud_epoch == fetched.cloud_epoch;
-        let temp_same = cur.temp_epoch == fetched.temp_epoch;
-        if !cloud_same || !temp_same {
-            return (cur.prefs.dnd, false);
-        }
-        if is_primary_inbox {
-            let keep_existing_cloud = !fetched.cloud_fetched || cloud_err.is_some();
-            let keep_existing_temp = !fetched.temp_fetched || temp_err.is_some();
-            let _ = cache.replace_primary(
-                &out.mails,
-                &out.cloud_accounts,
-                keep_existing_cloud,
-                keep_existing_temp,
-                fetched.cloud_owner.as_deref(),
-                fetched.temp_owner.as_deref(),
-                !cur.prefs.temp_session_only_cache,
-            );
-        }
-        (cur.prefs.dnd, true)
-    });
+    // preventing an in-flight response from contaminating a newly switched account's cache or
+    // resurrecting a temp mailbox that was deleted while the fetch was in flight.
+    let (dnd, still_current, cache_warning, cloud_connected, temp_connected) =
+        store.with_lock(|cur| {
+            let cloud_same = cur.cloud_epoch == fetched.cloud_epoch;
+            let temp_same = cur.temp_epoch == fetched.temp_epoch;
+            if !cloud_same || !temp_same {
+                return (cur.prefs.dnd, false, None, false, false);
+            }
+            inbox::filter_live_temp_mails(&mut out.mails, cur, &fetched.polled_temp_jwts);
+            let mut warn = None;
+            if is_primary_inbox {
+                let keep_existing_cloud = !fetched.cloud_fetched || cloud_err.is_some();
+                let keep_existing_temp = !fetched.temp_fetched || temp_err.is_some();
+                if let Err(err) = cache.replace_primary(
+                    &out.mails,
+                    &out.cloud_accounts,
+                    keep_existing_cloud,
+                    keep_existing_temp,
+                    fetched.cloud_owner.as_deref(),
+                    fetched.temp_owner.as_deref(),
+                    !cur.prefs.temp_session_only_cache,
+                ) {
+                    warn = Some(err);
+                }
+            }
+            (
+                cur.prefs.dnd,
+                true,
+                warn,
+                cur.cloud_mail.is_some(),
+                cur.temp_mail.is_some(),
+            )
+        });
 
     if !still_current {
         return Err(CHANGED.into());
     }
 
+    if let Some(ref err) = cache_warning {
+        let _ = app.emit("cache:warning", err.clone());
+    }
+    out.cache_warning = cache_warning;
+
     sync.record_foreground_result(
         &app,
         dnd,
         if fetched.cloud_fetched {
-            Some(match cloud_err {
+            Some(match cloud_err.clone() {
                 Some(e) => Err(e),
                 None => Ok(()),
             })
@@ -339,7 +356,7 @@ pub async fn fetch_unified_inbox(
             None
         },
         if fetched.temp_fetched {
-            Some(match temp_err {
+            Some(match temp_err.clone() {
                 Some(e) => Err(e),
                 None => Ok(()),
             })
@@ -348,7 +365,26 @@ pub async fn fetch_unified_inbox(
         },
     );
 
-    notifier.seed(&app, &out.mails, is_primary_inbox && matches!(scope_ref, None | Some("all")));
+    if fetched.cloud_fetched {
+        notifier.seed_source(
+            &app,
+            Source::Cloud,
+            &out.mails,
+            is_primary_inbox && cloud_err.is_none(),
+        );
+    } else if !cloud_connected {
+        notifier.clear_source(&app, Source::Cloud);
+    }
+    if fetched.temp_fetched {
+        notifier.seed_source(
+            &app,
+            Source::Temp,
+            &out.mails,
+            is_primary_inbox && temp_err.is_none(),
+        );
+    } else if !temp_connected {
+        notifier.clear_source(&app, Source::Temp);
+    }
     Ok(out)
 }
 
@@ -446,22 +482,29 @@ pub async fn import_temp_mailbox(
     Ok(info)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn delete_temp_mailbox(
+    app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
+    notifier: State<'_, Notifier>,
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
     address: String,
     local_only: bool,
+    expected_owner: Option<String>,
+    expected_epoch: Option<u64>,
 ) -> Reply<()> {
     let c = store.read();
+    c.verify_source(Source::Temp, expected_owner.as_deref(), expected_epoch)?;
     let t = temp(&c)?;
     let jwt = t.mailbox(&address)?.jwt().to_owned();
     if !local_only {
         temp_mail::destroy(&http, t, &address).await?;
     }
     store.update(|s| {
+        s.verify_source(Source::Temp, expected_owner.as_deref(), expected_epoch)?;
         if s.temp_epoch != c.temp_epoch {
             return Err(CHANGED.into());
         }
@@ -470,9 +513,10 @@ pub async fn delete_temp_mailbox(
             .ok_or(CHANGED)?
             .mailboxes
             .retain(|b| b.info.address != address || b.jwt() != jwt);
+        cache.prune_temp_address(&address)?;
         Ok(())
     })?;
-    cache.prune_temp_address(&address)?;
+    notifier.forget_temp_address(&app, &address);
     sync.wake();
     Ok(())
 }
@@ -493,58 +537,106 @@ pub fn copy_temp_mailbox_jwt(
         .map_err(|_| "写入安全剪贴板失败".into())
 }
 
-async fn change(
-    store: &Store,
+async fn change_with_config(
+    c: &AppConfig,
     http: &Http,
     source: Source,
     id: i64,
-    address: Option<String>,
+    address: Option<&str>,
     delete: bool,
 ) -> Reply<()> {
     if id <= 0 {
         return Err("无效邮件 ID".into());
     }
-    let c = store.read();
     match source {
-        Source::Cloud => cloud_mail::change(http, cloud(&c)?, id, delete).await,
+        Source::Cloud => cloud_mail::change(http, cloud(c)?, id, delete).await,
         Source::Temp => {
-            temp_mail::change(
-                http,
-                temp(&c)?,
-                address.as_deref().ok_or("缺少临时地址")?,
-                id,
-                delete,
-            )
-            .await
+            temp_mail::change(http, temp(c)?, address.ok_or("缺少临时地址")?, id, delete).await
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn mark_mail_read(
+    app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
+    notifier: State<'_, Notifier>,
     cache: State<'_, MailCache>,
     source: Source,
     mail_id: i64,
     temp_address: Option<String>,
+    expected_owner: Option<String>,
+    expected_epoch: Option<u64>,
 ) -> Reply<()> {
-    change(&store, &http, source, mail_id, temp_address.clone(), false).await?;
-    cache.mark_read(source, mail_id, temp_address.as_deref());
+    let c = store.read();
+    c.verify_source(source, expected_owner.as_deref(), expected_epoch)?;
+    change_with_config(&c, &http, source, mail_id, temp_address.as_deref(), false).await?;
+    let expected_post_epoch = match source {
+        Source::Cloud => c.cloud_epoch,
+        Source::Temp => c.temp_epoch,
+    };
+    let cache_res = store.with_lock(|cur| {
+        let still_same = match source {
+            Source::Cloud => cur.cloud_epoch == expected_post_epoch,
+            Source::Temp => cur.temp_epoch == expected_post_epoch,
+        };
+        if !still_same {
+            return None;
+        }
+        Some(cache.mark_read(source, mail_id, temp_address.as_deref()))
+    });
+    match cache_res {
+        Some(Ok(())) => notifier.mark_seen_read(&app, source, mail_id, temp_address.as_deref()),
+        Some(Err(err)) => {
+            notifier.mark_seen_read(&app, source, mail_id, temp_address.as_deref());
+            let _ = app.emit("cache:warning", err);
+        }
+        None => {}
+    }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn delete_mail(
+    app: AppHandle,
     store: State<'_, Store>,
     http: State<'_, Http>,
+    notifier: State<'_, Notifier>,
     cache: State<'_, MailCache>,
     source: Source,
     mail_id: i64,
     temp_address: Option<String>,
+    expected_owner: Option<String>,
+    expected_epoch: Option<u64>,
 ) -> Reply<()> {
-    change(&store, &http, source, mail_id, temp_address.clone(), true).await?;
-    cache.remove_mail(source, mail_id, temp_address.as_deref());
+    let c = store.read();
+    c.verify_source(source, expected_owner.as_deref(), expected_epoch)?;
+    change_with_config(&c, &http, source, mail_id, temp_address.as_deref(), true).await?;
+    let expected_post_epoch = match source {
+        Source::Cloud => c.cloud_epoch,
+        Source::Temp => c.temp_epoch,
+    };
+    let cache_res = store.with_lock(|cur| {
+        let still_same = match source {
+            Source::Cloud => cur.cloud_epoch == expected_post_epoch,
+            Source::Temp => cur.temp_epoch == expected_post_epoch,
+        };
+        if !still_same {
+            return None;
+        }
+        Some(cache.remove_mail(source, mail_id, temp_address.as_deref()))
+    });
+    match cache_res {
+        Some(Ok(())) => notifier.mark_seen_read(&app, source, mail_id, temp_address.as_deref()),
+        Some(Err(err)) => {
+            notifier.mark_seen_read(&app, source, mail_id, temp_address.as_deref());
+            let _ = app.emit("cache:warning", err);
+        }
+        None => {}
+    }
     Ok(())
 }
 
@@ -565,8 +657,11 @@ pub async fn send_cloud_email(
     subject: String,
     text: String,
     attachments: Vec<cloud_mail::SendAttachment>,
+    expected_owner: Option<String>,
+    expected_epoch: Option<u64>,
 ) -> Reply<UnifiedMail> {
     let c = store.read();
+    c.verify_source(Source::Cloud, expected_owner.as_deref(), expected_epoch)?;
     let sent = cloud_mail::send(
         &http,
         cloud(&c)?,
@@ -584,7 +679,7 @@ pub async fn send_cloud_email(
         },
     )
     .await?;
-    if sent.id > 0 {
+    if sent.id > 0 && store.read().cloud_epoch == c.cloud_epoch {
         notifier.seed(&app, std::slice::from_ref(&sent), false);
     }
     Ok(sent)
@@ -616,6 +711,7 @@ pub fn toggle_dnd(
     Ok(enabled)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn download_cloud_attachment(
     app: AppHandle,
@@ -623,8 +719,11 @@ pub async fn download_cloud_attachment(
     http: State<'_, Http>,
     key: String,
     filename: String,
+    expected_owner: Option<String>,
+    expected_epoch: Option<u64>,
 ) -> Reply<String> {
     let c = store.read();
+    c.verify_source(Source::Cloud, expected_owner.as_deref(), expected_epoch)?;
     let response = cloud_mail::attachment(&http, cloud(&c)?, &key).await?;
     download::save(
         &app.path().download_dir().map_err(|e| e.to_string())?,

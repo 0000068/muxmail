@@ -48,20 +48,68 @@ export const api = {
     }),
   importBox: (jwt: string) =>
     invoke<TempMailbox>("import_temp_mailbox", { jwt }),
-  destroy: (address: string, localOnly = false) =>
-    invoke<void>("delete_temp_mailbox", { address, localOnly }),
+  destroy: (
+    address: string,
+    localOnly = false,
+    expectedOwner: string | null = null,
+    expectedEpoch: number | null = null,
+  ) =>
+    invoke<void>("delete_temp_mailbox", {
+      address,
+      localOnly,
+      expectedOwner,
+      expectedEpoch,
+    }),
   copyJwt: (address: string) =>
     invoke<void>("copy_temp_mailbox_jwt", { address }),
-  read: (source: Source, mailId: number, tempAddress: string | null) =>
-    invoke<void>("mark_mail_read", { source, mailId, tempAddress }),
-  delete: (source: Source, mailId: number, tempAddress: string | null) =>
-    invoke<void>("delete_mail", { source, mailId, tempAddress }),
+  read: (
+    source: Source,
+    mailId: number,
+    tempAddress: string | null,
+    expectedOwner: string | null = null,
+    expectedEpoch: number | null = null,
+  ) =>
+    invoke<void>("mark_mail_read", {
+      source,
+      mailId,
+      tempAddress,
+      expectedOwner,
+      expectedEpoch,
+    }),
+  delete: (
+    source: Source,
+    mailId: number,
+    tempAddress: string | null,
+    expectedOwner: string | null = null,
+    expectedEpoch: number | null = null,
+  ) =>
+    invoke<void>("delete_mail", {
+      source,
+      mailId,
+      tempAddress,
+      expectedOwner,
+      expectedEpoch,
+    }),
   sendCloudEmail: (args: SendEmailArgs) =>
-    invoke<UnifiedMail>("send_cloud_email", { ...args }),
+    invoke<UnifiedMail>("send_cloud_email", {
+      ...args,
+      expectedOwner: args.expectedOwner ?? null,
+      expectedEpoch: args.expectedEpoch ?? null,
+    }),
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),
   toggleDnd: (enabled: boolean) => invoke<boolean>("toggle_dnd", { enabled }),
-  download: (key: string, filename: string) =>
-    invoke<string>("download_cloud_attachment", { key, filename }),
+  download: (
+    key: string,
+    filename: string,
+    expectedOwner: string | null = null,
+    expectedEpoch: number | null = null,
+  ) =>
+    invoke<string>("download_cloud_attachment", {
+      key,
+      filename,
+      expectedOwner,
+      expectedEpoch,
+    }),
   open: (url: string) => invoke<void>("open_external_url", { url }),
   copy: (text: string, secret = false) =>
     invoke<void>("copy_text", { text, secret }),

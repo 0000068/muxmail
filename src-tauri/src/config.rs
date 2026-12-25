@@ -298,6 +298,30 @@ impl AppConfig {
             .map(|t| t.url.trim().to_ascii_lowercase())
     }
 
+    pub fn verify_source(
+        &self,
+        source: crate::adapters::Source,
+        expected_owner: Option<&str>,
+        expected_epoch: Option<u64>,
+    ) -> Result<(), String> {
+        let (cur_owner, cur_epoch) = match source {
+            crate::adapters::Source::Cloud => (self.cloud_owner(), self.cloud_epoch),
+            crate::adapters::Source::Temp => (self.temp_owner(), self.temp_epoch),
+        };
+        if let Some(epoch) = expected_epoch {
+            if epoch != cur_epoch {
+                return Err("连接已变更，请重试".into());
+            }
+        }
+        if let Some(owner) = expected_owner.map(str::trim).filter(|s| !s.is_empty()) {
+            let expected_norm = owner.to_ascii_lowercase();
+            if cur_owner.as_deref() != Some(expected_norm.as_str()) {
+                return Err("当前邮局账号已变更，操作已取消".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn has_any_decrypt_error(&self) -> bool {
         self.cloud_mail
             .as_ref()
@@ -474,6 +498,8 @@ pub struct PublicConfig {
     secrets_protected: bool,
     cloud_decrypt_error: Option<String>,
     temp_decrypt_error: Option<String>,
+    cloud_epoch: u64,
+    temp_epoch: u64,
 }
 
 pub struct Store {
@@ -606,6 +632,74 @@ impl Store {
             secrets_protected: dpapi::is_supported(),
             cloud_decrypt_error,
             temp_decrypt_error,
+            cloud_epoch: cfg.cloud_epoch,
+            temp_epoch: cfg.temp_epoch,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_poll_seconds, AppConfig, Cloud, CloudInfo, SecretField, Temp};
+    use crate::adapters::Source;
+
+    #[test]
+    fn normalizes_poll_intervals() {
+        assert_eq!(normalize_poll_seconds(0), 0);
+        assert_eq!(normalize_poll_seconds(10), 15);
+        assert_eq!(normalize_poll_seconds(30), 30);
+        assert_eq!(normalize_poll_seconds(90), 60);
+    }
+
+    #[test]
+    fn verifies_source_owner_and_epoch() {
+        let cfg = AppConfig {
+            cloud_epoch: 3,
+            cloud_mail: Some(Cloud {
+                info: CloudInfo {
+                    url: "https://Mail.Example.com".into(),
+                    label: "Main".into(),
+                    email: "Owner@Example.com".into(),
+                },
+                token_field: SecretField::from_plain("tok".into()),
+            }),
+            temp_epoch: 2,
+            temp_mail: Some(Temp {
+                url: "https://Temp.Example.org".into(),
+                label: "Temp".into(),
+                site_password_field: SecretField::from_plain(String::new()),
+                caps: Default::default(),
+                mailboxes: Vec::new(),
+            }),
+            ..Default::default()
+        };
+
+        assert!(cfg
+            .verify_source(
+                Source::Cloud,
+                Some("https://mail.example.com|owner@example.com"),
+                Some(3),
+            )
+            .is_ok());
+        assert!(cfg
+            .verify_source(
+                Source::Cloud,
+                Some("https://mail.example.com|other@example.com"),
+                Some(3),
+            )
+            .is_err());
+        assert!(cfg
+            .verify_source(
+                Source::Cloud,
+                Some("https://mail.example.com|owner@example.com"),
+                Some(2),
+            )
+            .is_err());
+        assert!(cfg
+            .verify_source(Source::Temp, Some("https://temp.example.org"), Some(2))
+            .is_ok());
+        assert!(cfg
+            .verify_source(Source::Temp, Some("https://other.example.org"), Some(2))
+            .is_err());
     }
 }

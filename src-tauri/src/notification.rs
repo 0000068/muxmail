@@ -32,6 +32,11 @@ impl SeenRing {
         true
     }
 
+    fn retain(&mut self, mut keep: impl FnMut(&(Source, Option<String>, i64)) -> bool) {
+        self.set.retain(|k| keep(k));
+        self.order.retain(|k| self.set.contains(k));
+    }
+
     fn clear(&mut self) {
         self.set.clear();
         self.order.clear();
@@ -41,7 +46,7 @@ impl SeenRing {
 #[derive(Default)]
 pub struct Notifier {
     seen: Mutex<SeenRing>,
-    unread_hint: Mutex<usize>,
+    unread_keys: Mutex<HashSet<(Source, Option<String>, i64)>>,
 }
 
 fn mail_key(m: &UnifiedMail) -> (Source, Option<String>, i64) {
@@ -61,8 +66,82 @@ fn sender_name(m: &UnifiedMail) -> &str {
 impl Notifier {
     pub fn clear(&self, app: &AppHandle) {
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        *self.unread_hint.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+        self.unread_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         tray::update_tooltip(app, 0);
+    }
+
+    pub fn clear_source(&self, app: &AppHandle, source: Source) {
+        self.seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|k| k.0 != source);
+        let unread = {
+            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+            set.retain(|k| k.0 != source);
+            set.len()
+        };
+        tray::update_tooltip(app, unread);
+    }
+
+    pub fn forget_temp_address(&self, app: &AppHandle, address: &str) {
+        self.seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|k| !(k.0 == Source::Temp && k.1.as_deref() == Some(address)));
+        let unread = {
+            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+            set.retain(|k| !(k.0 == Source::Temp && k.1.as_deref() == Some(address)));
+            set.len()
+        };
+        tray::update_tooltip(app, unread);
+    }
+
+    pub fn mark_seen_read(
+        &self,
+        app: &AppHandle,
+        source: Source,
+        id: i64,
+        temp_address: Option<&str>,
+    ) {
+        let key = (source, temp_address.map(str::to_owned), id);
+        let unread = {
+            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+            set.remove(&key);
+            set.len()
+        };
+        tray::update_tooltip(app, unread);
+    }
+
+    /// Register existing mails for a specific source without firing OS notifications.
+    /// When `replace_unread` is true, refreshes that source's unread baseline independently so
+    /// split Cloud/Temp parallel fetches keep the tray tooltip accurate.
+    pub fn seed_source(
+        &self,
+        app: &AppHandle,
+        source: Source,
+        mails: &[UnifiedMail],
+        replace_unread: bool,
+    ) {
+        {
+            let mut ring = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            for m in mails.iter().filter(|m| m.source == source) {
+                ring.insert(mail_key(m));
+            }
+        }
+        if replace_unread {
+            let unread = {
+                let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+                set.retain(|k| k.0 != source);
+                for m in mails.iter().filter(|m| m.source == source && m.unread) {
+                    set.insert(mail_key(m));
+                }
+                set.len()
+            };
+            tray::update_tooltip(app, unread);
+        }
     }
 
     /// Register existing mails without firing OS notifications (startup seed).
@@ -74,8 +153,14 @@ impl Notifier {
             }
         }
         if update_unread {
-            let unread = mails.iter().filter(|m| m.unread).count();
-            *self.unread_hint.lock().unwrap_or_else(|e| e.into_inner()) = unread;
+            let unread = {
+                let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+                set.clear();
+                for m in mails.iter().filter(|m| m.unread) {
+                    set.insert(mail_key(m));
+                }
+                set.len()
+            };
             tray::update_tooltip(app, unread);
         }
     }
@@ -102,9 +187,11 @@ impl Notifier {
         }
 
         let unread = {
-            let mut count = self.unread_hint.lock().unwrap_or_else(|e| e.into_inner());
-            *count = count.saturating_add(fresh.iter().filter(|m| m.unread).count());
-            *count
+            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+            for m in fresh.iter().filter(|m| m.unread) {
+                set.insert(mail_key(m));
+            }
+            set.len()
         };
         tray::update_tooltip(app, unread);
 
@@ -162,5 +249,27 @@ impl Notifier {
         }
 
         fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SeenRing;
+    use crate::adapters::Source;
+
+    #[test]
+    fn deduplicates_and_retains_by_source_and_temp_address() {
+        let mut ring = SeenRing::default();
+        assert!(ring.insert((Source::Cloud, None, 1)));
+        assert!(!ring.insert((Source::Cloud, None, 1)));
+        assert!(ring.insert((Source::Temp, Some("a@temp.test".into()), 10)));
+        assert!(ring.insert((Source::Temp, Some("b@temp.test".into()), 11)));
+
+        ring.retain(|k| !(k.0 == Source::Temp && k.1.as_deref() == Some("a@temp.test")));
+        assert!(ring.insert((Source::Temp, Some("a@temp.test".into()), 10)));
+        assert!(!ring.insert((Source::Temp, Some("b@temp.test".into()), 11)));
+
+        ring.retain(|k| k.0 != Source::Cloud);
+        assert!(ring.insert((Source::Cloud, None, 1)));
     }
 }

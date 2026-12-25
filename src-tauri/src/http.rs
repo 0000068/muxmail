@@ -342,3 +342,63 @@ pub async fn json<T: DeserializeOwned>(res: Response) -> Result<T, String> {
     serde_json::from_slice(&limited(success(res).await?, 32 * 1024 * 1024).await?)
         .map_err(|_| "邮局返回的数据格式不符合接口契约".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        build_allowed_url, build_allowed_wss_url, normalize_https_origin,
+        parse_retry_after_header, Http, RateSlot,
+    };
+
+    #[test]
+    fn normalizes_https_origin_and_blocks_unsafe_urls() {
+        assert_eq!(
+            normalize_https_origin("mail.example.com")
+                .unwrap()
+                .origin()
+                .ascii_serialization(),
+            "https://mail.example.com"
+        );
+        assert_eq!(
+            normalize_https_origin("https://mail.example.com:8443/")
+                .unwrap()
+                .origin()
+                .ascii_serialization(),
+            "https://mail.example.com:8443"
+        );
+        assert!(normalize_https_origin("http://mail.example.com").is_err());
+        assert!(normalize_https_origin("https://user:pass@mail.example.com").is_err());
+        assert!(normalize_https_origin("https://mail.example.com/path").is_err());
+    }
+
+    #[test]
+    fn enforces_same_origin_for_http_and_wss() {
+        assert_eq!(
+            build_allowed_url("mail.example.com", "/api/email/list")
+                .unwrap()
+                .as_str(),
+            "https://mail.example.com/api/email/list"
+        );
+        assert!(build_allowed_url("mail.example.com", "//evil.example.com/x").is_err());
+        let (wss, origin) = build_allowed_wss_url("mail.example.com", "/realtime").unwrap();
+        assert_eq!(wss.as_str(), "wss://mail.example.com/realtime");
+        assert_eq!(origin, "https://mail.example.com");
+    }
+
+    #[test]
+    fn parses_retry_after_and_tracks_rate_slot_backoff() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        assert_eq!(parse_retry_after_header("2"), Some(5));
+        assert_eq!(parse_retry_after_header("45"), Some(45));
+        assert_eq!(parse_retry_after_header("999"), Some(300));
+        assert_eq!(parse_retry_after_header("not-a-date"), None);
+
+        let http = Http::new().unwrap();
+        assert_eq!(http.remaining_backoff_secs(RateSlot::Cloud), None);
+        http.record_backoff(RateSlot::Cloud, 20);
+        assert!(http.remaining_backoff_secs(RateSlot::Cloud).is_some());
+        assert_eq!(http.remaining_backoff_secs(RateSlot::Temp), None);
+        http.clear_backoff(RateSlot::Cloud);
+        assert_eq!(http.remaining_backoff_secs(RateSlot::Cloud), None);
+    }
+}

@@ -1,5 +1,6 @@
 export type Theme = "system" | "light" | "dark";
 export type Source = "cloud" | "temp";
+export type MailDirection = "incoming" | "outgoing";
 export type Filter = Source | "all" | "starred";
 export type FetchScope = "all" | "cloud" | "temp";
 
@@ -50,6 +51,8 @@ export interface PublicConfig extends Preferences {
   tempDecryptError: string | null;
   cloudMail: CloudInfo | null;
   tempMail: TempInfo | null;
+  cloudEpoch?: number;
+  tempEpoch?: number;
 }
 export interface Account {
   accountId: number;
@@ -81,6 +84,7 @@ export interface UnifiedMail {
   attachments: Attachment[];
   sendStatus?: number | null;
   sendError?: string;
+  direction?: MailDirection;
 }
 export interface InboxQuery {
   cloudAccountId: number | null;
@@ -103,6 +107,7 @@ export interface Inbox {
   cloudHasMore: boolean;
   cloudCursorId: number;
   errors: ServiceError[];
+  cacheWarning?: string | null;
 }
 export interface SendAttachment {
   filename: string;
@@ -120,6 +125,8 @@ export interface SendEmailArgs {
   subject: string;
   text: string;
   attachments: SendAttachment[];
+  expectedOwner?: string | null;
+  expectedEpoch?: number | null;
 }
 export interface SyncStatus {
   cloudMode: "idle" | "connecting" | "ws" | "poll" | "auth_expired" | string;
@@ -142,7 +149,18 @@ export interface SyncNewMailsEvent {
 export interface ComposeAttachmentDraft extends SendAttachment {
   size: number;
 }
+export interface ComposeSubmitSnapshot {
+  accountId: number;
+  accountEmail: string;
+  to: string[];
+  subject: string;
+  startedAt: number;
+}
 export interface ComposeDraft {
+  draftId: string;
+  revision: number;
+  ownerKey: string;
+  cloudEpoch: number | null;
   accountId: number | null;
   sendType: "" | "reply";
   replyEmailId: number | null;
@@ -154,6 +172,9 @@ export interface ComposeDraft {
   attachments?: ComposeAttachmentDraft[];
   forwardedAttachmentNote?: string;
   dirty?: boolean;
+  uncertainSend?: boolean;
+  lastSubmit?: ComposeSubmitSnapshot | null;
+  lastSendError?: string;
 }
 export interface CachedInbox {
   schemaVersion: number;

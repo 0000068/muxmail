@@ -10,14 +10,15 @@ import {
 import MessageBody from "./MessageBody.vue";
 import EmojiPicker from "./EmojiPicker.vue";
 import Icon from "./Icon.vue";
-import { api } from "../api/ipc";
 import {
   action,
   clearQuickDraftIfUnchanged,
+  cloudOwnerKey,
   conversationThread,
   copy,
   copyJwt,
   destroy,
+  downloadCloudAttachment,
   extractEmailAddr,
   filter,
   findSameDomainTempConflicts,
@@ -29,8 +30,8 @@ import {
   open,
   openCompose,
   ownAddressOf,
-  ownerScopeKey,
   peerAddressOf,
+  rawCloudOwner,
   remove,
   s,
   selected as m,
@@ -437,10 +438,17 @@ const resolvedReplyAccount = computed(() => {
     if (found) return found;
   }
   const ownSet = new Map(s.accounts.map((a) => [a.email.toLowerCase(), a]));
-  const rec = ownSet.get(extractEmailAddr(mail.recipient));
-  if (rec) return rec;
-  const snd = ownSet.get(extractEmailAddr(mail.senderAddress));
-  if (snd) return snd;
+  if (isOutgoingMail(mail)) {
+    const snd = ownSet.get(extractEmailAddr(mail.senderAddress));
+    if (snd) return snd;
+    const rec = ownSet.get(extractEmailAddr(mail.recipient));
+    if (rec) return rec;
+  } else {
+    const rec = ownSet.get(extractEmailAddr(mail.recipient));
+    if (rec) return rec;
+    const snd = ownSet.get(extractEmailAddr(mail.senderAddress));
+    if (snd) return snd;
+  }
   return null;
 });
 
@@ -460,7 +468,9 @@ const replyContext = computed(() => {
   );
   return {
     mail,
-    draftKey: `${ownerScopeKey()}|${keyOf(mail)}`,
+    draftKey: `${cloudOwnerKey() || "_cloud"}|${keyOf(mail)}`,
+    ownerKey: rawCloudOwner(),
+    cloudEpoch: s.cfg.cloudEpoch ?? null,
     account: picked,
     needsAccountPick: resolvedReplyAccount.value === null && s.accounts.length > 0,
     replyEmailId: mail.id > 0 ? mail.id : null,
@@ -546,7 +556,9 @@ async function copyTempJwt(addr: string) {
 }
 
 async function download(key: string, name: string) {
-  await action(async () => notify(`已保存至 ${await api.download(key, name)}`));
+  await action(async () =>
+    notify(`已保存至 ${await downloadCloudAttachment(key, name)}`),
+  );
 }
 
 function expandToCompose() {
@@ -588,10 +600,12 @@ async function submitQuickReply() {
     subject: ctx.subject,
     text,
     attachments: [],
+    expectedOwner: ctx.ownerKey,
+    expectedEpoch: ctx.cloudEpoch,
   });
   if (res.ok) {
     // Only clear the exact draft version that was submitted — never wipe another email's draft
-    // if the user switched emails while the send request was in flight!
+    // if the user switched emails while the send request was in flight, and NEVER clear on failure!
     clearQuickDraftIfUnchanged(sentDraftKey, sentRev);
     if (replyContext.value?.draftKey === sentDraftKey) {
       void nextTick(() => {
@@ -930,7 +944,7 @@ onBeforeUnmount(() => {
             </header>
 
             <div
-              v-if="isSendFailed(m)"
+              v-if="isOutgoingMail(m) && isSendFailed(m)"
               class="doc-send-alert failed"
               role="status"
             >
@@ -942,7 +956,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div
-              v-else-if="isSendDelayed(m)"
+              v-else-if="isOutgoingMail(m) && isSendDelayed(m)"
               class="doc-send-alert delayed"
               role="status"
             >

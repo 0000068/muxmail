@@ -25,6 +25,7 @@ import {
   copy,
   copyJwt,
   destroy,
+  dismissCacheWarning,
   exitBatchMode,
   forwardMail,
   isOutgoingMail,
@@ -160,14 +161,15 @@ function rowHeadline(m: UnifiedMail): string {
 }
 
 function rowSecondaryLine(m: UnifiedMail): string {
+  const out = isOutgoingMail(m);
   if (hasRealSubject(m)) {
     return (
       preview(m) ||
-      (s.kind === 1 && isSendFailed(m) && m.sendError ? m.sendError : "") ||
+      (out && isSendFailed(m) && m.sendError ? m.sendError : "") ||
       (m.attachments?.length ? `📎 ${m.attachments.length} 个附件` : "")
     );
   }
-  if (s.kind === 1 && isSendFailed(m) && m.sendError) return m.sendError;
+  if (out && isSendFailed(m) && m.sendError) return m.sendError;
   if (m.attachments?.length) return `📎 ${m.attachments.length} 个附件`;
   return "";
 }
@@ -510,6 +512,16 @@ async function finish() {
       aria-label="邮件列表"
       :aria-busy="s.loading"
     >
+      <div v-if="s.cacheWarning" class="cache-banner" role="status">
+        <span class="row" style="gap: 6px; min-width: 0">
+          <Icon name="alert" :size="13" />
+          <span class="truncate" :title="s.cacheWarning">
+            离线缓存写入失败：{{ s.cacheWarning }}
+          </span>
+        </span>
+        <button type="button" @click="dismissCacheWarning">知道了</button>
+      </div>
+
       <div v-if="s.usingCache" class="cache-banner">
         <span class="row" style="gap: 6px">
           <Icon
@@ -659,12 +671,12 @@ async function finish() {
             class="avatar avatar-list"
             :style="
               avatarStyle(
-                listPartyAvatarKey(m, s.kind === 1),
+                listPartyAvatarKey(m, isOutgoingMail(m)),
                 m.source === 'temp',
               )
             "
           >
-            {{ listPartyInitial(m, s.kind === 1) }}
+            {{ listPartyInitial(m, isOutgoingMail(m)) }}
             <span v-if="m.source === 'temp'" class="avatar-badge">
               <Icon name="bolt" :size="9" />
             </span>
@@ -674,9 +686,9 @@ async function finish() {
             <span class="mail-top">
               <span
                 class="mail-sender"
-                :title="listPartyName(m, s.kind === 1)"
+                :title="listPartyName(m, isOutgoingMail(m))"
               >
-                {{ listPartyName(m, s.kind === 1) }}
+                {{ listPartyName(m, isOutgoingMail(m)) }}
               </span>
               <time class="mail-time tabular">{{ timeOf(m) }}</time>
             </span>
@@ -690,14 +702,14 @@ async function finish() {
               </span>
               <span class="mail-indicators">
                 <span
-                  v-if="s.kind === 1 && isSendFailed(m)"
+                  v-if="isOutgoingMail(m) && isSendFailed(m)"
                   class="send-status-chip failed"
                   :title="m.sendError || sendStatusLabel(m)"
                 >
                   {{ sendStatusLabel(m) }}
                 </span>
                 <span
-                  v-else-if="s.kind === 1 && isSendDelayed(m)"
+                  v-else-if="isOutgoingMail(m) && isSendDelayed(m)"
                   class="send-status-chip delayed"
                   :title="m.sendError || '投递延迟'"
                 >
@@ -734,7 +746,7 @@ async function finish() {
                 class="source-chip"
                 :class="{ temp: m.source === 'temp' }"
               >
-                {{ sourceLabel(m, s.kind === 1) }}
+                {{ sourceLabel(m, isOutgoingMail(m)) }}
               </span>
               <span v-if="rowSecondaryLine(m)" class="mail-preview">
                 {{ rowSecondaryLine(m) }}

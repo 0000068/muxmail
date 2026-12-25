@@ -1,9 +1,10 @@
 use crate::{
     adapters::{cloud_mail, temp_mail, Source, UnifiedMail},
-    config::{BoxInfo, Store, Temp},
+    config::{AppConfig, BoxInfo, Store, Temp},
     http::Http,
 };
 use serde::Serialize;
+use std::collections::HashMap;
 use tokio::task::JoinSet;
 
 #[derive(Serialize)]
@@ -24,6 +25,47 @@ pub struct Inbox {
     pub cloud_has_more: bool,
     pub cloud_cursor_id: i64,
     pub errors: Vec<ServiceError>,
+    pub cache_warning: Option<String>,
+}
+
+pub(crate) fn snapshot_temp_jwts_for(t: &Temp) -> HashMap<String, String> {
+    t.mailboxes
+        .iter()
+        .filter(|b| !b.info.invalid)
+        .map(|b| (b.info.address.clone(), b.jwt().to_owned()))
+        .collect()
+}
+
+pub(crate) fn snapshot_temp_jwts(cfg: &AppConfig) -> HashMap<String, String> {
+    cfg.temp_mail
+        .as_ref()
+        .map(snapshot_temp_jwts_for)
+        .unwrap_or_default()
+}
+
+/// Drops temp mails whose mailbox was removed, invalidated, or re-imported with a different
+/// JWT while an async fetch/poll was in flight.
+pub(crate) fn filter_live_temp_mails(
+    mails: &mut Vec<UnifiedMail>,
+    cfg: &AppConfig,
+    polled_jwts: &HashMap<String, String>,
+) {
+    mails.retain(|m| {
+        if m.source != Source::Temp {
+            return true;
+        }
+        let Some(addr) = m.temp_address.as_deref() else {
+            return false;
+        };
+        let Some(polled_jwt) = polled_jwts.get(addr) else {
+            return false;
+        };
+        cfg.temp_mail.as_ref().is_some_and(|t| {
+            t.mailboxes.iter().any(|b| {
+                b.info.address == addr && !b.info.invalid && b.jwt() == polled_jwt.as_str()
+            })
+        })
+    });
 }
 
 pub(crate) async fn temp_pages(
@@ -117,6 +159,7 @@ pub struct FetchResult {
     pub temp_epoch: u64,
     pub cloud_owner: Option<String>,
     pub temp_owner: Option<String>,
+    pub polled_temp_jwts: HashMap<String, String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -142,6 +185,7 @@ pub async fn fetch(
     let temp_epoch = cfg.temp_epoch;
     let cloud_owner = cfg.cloud_owner();
     let temp_owner = cfg.temp_owner();
+    let polled_temp_jwts = snapshot_temp_jwts(&cfg);
 
     let want_cloud = scope_norm != "temp" && cfg.cloud_mail.is_some();
     let want_temp =
@@ -220,6 +264,7 @@ pub async fn fetch(
     if current.cloud_epoch != cloud_epoch || current.temp_epoch != temp_epoch {
         return Err("连接已改变，请刷新列表".into());
     }
+    filter_live_temp_mails(&mut out.mails, &current, &polled_temp_jwts);
     if let Some(t) = current.temp_mail {
         out.temp_mailboxes = t.mailboxes.into_iter().map(|b| b.info).collect();
     }
@@ -233,5 +278,84 @@ pub async fn fetch(
         temp_epoch,
         cloud_owner,
         temp_owner,
+        polled_temp_jwts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{filter_live_temp_mails, snapshot_temp_jwts};
+    use crate::{
+        adapters::{MailDirection, Source, UnifiedMail},
+        config::{AppConfig, BoxInfo, Mailbox, SecretField, Temp},
+    };
+
+    fn mail(source: Source, id: i64, temp_address: Option<&str>) -> UnifiedMail {
+        UnifiedMail {
+            source,
+            id,
+            account_id: None,
+            temp_address: temp_address.map(str::to_owned),
+            sender: "s".into(),
+            sender_address: "s@example.com".into(),
+            recipient: temp_address.unwrap_or("o@example.com").into(),
+            subject: "sub".into(),
+            text: "txt".into(),
+            html: String::new(),
+            unread: true,
+            code: String::new(),
+            auth_link: String::new(),
+            timestamp_ms: 1,
+            date: String::new(),
+            attachments: Vec::new(),
+            send_status: None,
+            send_error: String::new(),
+            direction: MailDirection::Incoming,
+        }
+    }
+
+    fn mailbox(address: &str, jwt: &str, invalid: bool) -> Mailbox {
+        Mailbox {
+            info: BoxInfo {
+                address: address.into(),
+                created_at: 1,
+                send_balance: 0,
+                invalid,
+            },
+            jwt_field: SecretField::from_plain(jwt.into()),
+        }
+    }
+
+    #[test]
+    fn filters_out_deleted_or_rotated_temp_mailboxes() {
+        let mut before = AppConfig::default();
+        before.temp_mail = Some(Temp {
+            url: "https://temp.example.org".into(),
+            label: "Temp".into(),
+            site_password_field: SecretField::from_plain(String::new()),
+            caps: Default::default(),
+            mailboxes: vec![
+                mailbox("keep@temp.test", "jwt-1", false),
+                mailbox("deleted@temp.test", "jwt-2", false),
+                mailbox("rotated@temp.test", "jwt-old", false),
+            ],
+        });
+        let polled = snapshot_temp_jwts(&before);
+
+        let mut after = before.clone();
+        after.temp_mail.as_mut().unwrap().mailboxes = vec![
+            mailbox("keep@temp.test", "jwt-1", false),
+            mailbox("rotated@temp.test", "jwt-new", false),
+        ];
+
+        let mut mails = vec![
+            mail(Source::Cloud, 1, None),
+            mail(Source::Temp, 2, Some("keep@temp.test")),
+            mail(Source::Temp, 3, Some("deleted@temp.test")),
+            mail(Source::Temp, 4, Some("rotated@temp.test")),
+        ];
+        filter_live_temp_mails(&mut mails, &after, &polled);
+        let ids: Vec<i64> = mails.iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec![1, 2]);
+    }
 }

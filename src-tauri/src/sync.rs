@@ -333,20 +333,23 @@ async fn poll_cloud_latest(
             );
             if !fresh.is_empty() {
                 let cache = app.state::<MailCache>();
-                let still_current = store.with_lock(|cur| {
+                let cache_res = store.with_lock(|cur| {
                     if cur.cloud_epoch != epoch {
-                        return false;
+                        return None;
                     }
-                    let _ = cache.merge_incoming(
+                    Some(cache.merge_incoming(
                         &fresh,
                         cur.cloud_owner().as_deref(),
                         cur.temp_owner().as_deref(),
                         !cur.prefs.temp_session_only_cache,
-                    );
-                    true
+                    ))
                 });
-                if !still_current {
-                    return PollOutcome::Stale;
+                match cache_res {
+                    None => return PollOutcome::Stale,
+                    Some(Err(err)) => {
+                        let _ = app.emit("cache:warning", err);
+                    }
+                    Some(Ok(())) => {}
                 }
                 let _ = app.emit(
                     "sync:new-mails",
@@ -859,9 +862,17 @@ async fn temp_loop(app: AppHandle) {
         sync.set_temp_status(&app, "polling", dnd, false, None);
 
         if seeded_epoch != Some(cfg.temp_epoch) {
-            let (mails, invalid, errors) = inbox::temp_pages(&http, &temp, None).await;
+            let polled_jwts = inbox::snapshot_temp_jwts_for(&temp);
+            let (mut mails, invalid, errors) = inbox::temp_pages(&http, &temp, None).await;
             mark_temp_invalid(&store, cfg.temp_epoch, &invalid);
-            if store.read().temp_epoch == cfg.temp_epoch {
+            let still_current = store.with_lock(|cur| {
+                if cur.temp_epoch != cfg.temp_epoch {
+                    return false;
+                }
+                inbox::filter_live_temp_mails(&mut mails, cur, &polled_jwts);
+                true
+            });
+            if still_current {
                 if errors.is_empty() {
                     sync.set_temp_status(&app, "polling", dnd, true, None);
                 } else {
@@ -871,7 +882,7 @@ async fn temp_loop(app: AppHandle) {
                     }
                     sync.set_temp_status(&app, "polling", dnd, false, Some(first));
                 }
-                notifier.seed(&app, &mails, false);
+                notifier.seed_source(&app, Source::Temp, &mails, false);
                 seeded_epoch = Some(cfg.temp_epoch);
             }
             continue;
@@ -906,6 +917,7 @@ async fn temp_loop(app: AppHandle) {
         let Some(current_temp) = current.temp_mail else {
             continue;
         };
+        let polled_jwts = inbox::snapshot_temp_jwts_for(&current_temp);
         if !current_temp.mailboxes.iter().any(|b| !b.info.invalid) {
             continue;
         }
@@ -913,59 +925,63 @@ async fn temp_loop(app: AppHandle) {
         let (mut mails, invalid, errors) = inbox::temp_pages(&http, &current_temp, None).await;
         mark_temp_invalid(&store, current.temp_epoch, &invalid);
 
-        let latest_cfg = store.read();
-        if latest_cfg.temp_epoch != current.temp_epoch {
+        let snap = store.with_lock(|cur| {
+            if cur.temp_epoch != current.temp_epoch {
+                return None;
+            }
+            inbox::filter_live_temp_mails(&mut mails, cur, &polled_jwts);
+            Some((cur.prefs.dnd, cur.prefs.show_notification_details))
+        });
+        let Some((cur_dnd, show_details)) = snap else {
             continue;
-        }
+        };
         if errors.is_empty() {
-            sync.set_temp_status(&app, "polling", latest_cfg.prefs.dnd, true, None);
+            sync.set_temp_status(&app, "polling", cur_dnd, true, None);
         } else {
             let first = errors[0].message.clone();
             if let Some(secs) = parse_rate_limit_secs(&first) {
                 next_backoff_secs = secs;
             }
-            sync.set_temp_status(
-                &app,
-                "polling",
-                latest_cfg.prefs.dnd,
-                !mails.is_empty(),
-                Some(first),
-            );
+            sync.set_temp_status(&app, "polling", cur_dnd, !mails.is_empty(), Some(first));
         }
         if mails.is_empty() {
             continue;
         }
         mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
-        let fresh = notifier.dispatch(
-            &app,
-            latest_cfg.prefs.dnd,
-            latest_cfg.prefs.show_notification_details,
-            &mails,
-        );
+        let mut fresh = notifier.dispatch(&app, cur_dnd, show_details, &mails);
         if !fresh.is_empty() {
             let cache = app.state::<MailCache>();
-            let still_current = store.with_lock(|cur| {
+            let cache_res = store.with_lock(|cur| {
                 if cur.temp_epoch != current.temp_epoch {
-                    return false;
+                    return None;
                 }
-                let _ = cache.merge_incoming(
+                inbox::filter_live_temp_mails(&mut fresh, cur, &polled_jwts);
+                if fresh.is_empty() {
+                    return Some(Ok(()));
+                }
+                Some(cache.merge_incoming(
                     &fresh,
                     cur.cloud_owner().as_deref(),
                     cur.temp_owner().as_deref(),
                     !cur.prefs.temp_session_only_cache,
-                );
-                true
+                ))
             });
-            if !still_current {
-                continue;
+            match cache_res {
+                None => continue,
+                Some(Err(err)) => {
+                    let _ = app.emit("cache:warning", err);
+                }
+                Some(Ok(())) => {}
             }
-            let _ = app.emit(
-                "sync:new-mails",
-                NewMailsEvent {
-                    source: Source::Temp,
-                    mails: fresh,
-                },
-            );
+            if !fresh.is_empty() {
+                let _ = app.emit(
+                    "sync:new-mails",
+                    NewMailsEvent {
+                        source: Source::Temp,
+                        mails: fresh,
+                    },
+                );
+            }
         }
     }
 }

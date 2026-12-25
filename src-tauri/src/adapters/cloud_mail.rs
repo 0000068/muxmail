@@ -1,4 +1,4 @@
-use super::{items, string, timestamp, Attachment, Source, UnifiedMail};
+use super::{items, string, timestamp, Attachment, MailDirection, Source, UnifiedMail};
 use crate::{
     config::Cloud,
     http::{self, Auth, Http},
@@ -138,8 +138,13 @@ fn parse_send_error(row: &Value) -> String {
     }
 }
 
-fn parse_mail_row(row: &Value) -> Result<UnifiedMail, String> {
+fn parse_mail_row(row: &Value, fallback_direction: MailDirection) -> Result<UnifiedMail, String> {
     let (date, timestamp_ms) = timestamp(&string(row, "createTime"));
+    let direction = match row["type"].as_i64() {
+        Some(1) => MailDirection::Outgoing,
+        Some(0) => MailDirection::Incoming,
+        _ => fallback_direction,
+    };
     Ok(UnifiedMail {
         source: Source::Cloud,
         id: row["emailId"].as_i64().ok_or("缺少邮件 ID")?,
@@ -166,6 +171,7 @@ fn parse_mail_row(row: &Value) -> Result<UnifiedMail, String> {
             .collect(),
         send_status: row["status"].as_i64(),
         send_error: parse_send_error(row),
+        direction,
     })
 }
 
@@ -195,9 +201,14 @@ pub async fn page(
     }
     let value = api(http, c, Method::GET, "/api/email/list", &query, None).await?;
     let list = value["list"].as_array().ok_or("缺少主力邮件列表")?;
+    let fallback_dir = if kind == 1 {
+        MailDirection::Outgoing
+    } else {
+        MailDirection::Incoming
+    };
     let mut mails = Vec::with_capacity(list.len());
     for row in list {
-        mails.push(parse_mail_row(row)?);
+        mails.push(parse_mail_row(row, fallback_dir)?);
     }
     let next = mails.last().map(|m| m.id).unwrap_or(0);
     let total = value["total"].as_u64().unwrap_or(0);
@@ -226,7 +237,7 @@ pub async fn latest(
     let list = value.as_array().ok_or("无效的增量邮件响应")?;
     let mut mails = Vec::with_capacity(list.len());
     for row in list {
-        mails.push(parse_mail_row(row)?);
+        mails.push(parse_mail_row(row, MailDirection::Incoming)?);
     }
     Ok(mails)
 }
@@ -390,7 +401,7 @@ pub async fn send(http: &Http, c: &Cloud, input: SendInput) -> Result<UnifiedMai
     } else {
         &value
     };
-    Ok(parse_mail_row(row).unwrap_or_else(|_| UnifiedMail {
+    Ok(parse_mail_row(row, MailDirection::Outgoing).unwrap_or_else(|_| UnifiedMail {
         source: Source::Cloud,
         id: 0,
         account_id: Some(input.account_id),
@@ -409,6 +420,7 @@ pub async fn send(http: &Http, c: &Cloud, input: SendInput) -> Result<UnifiedMai
         attachments: Vec::new(),
         send_status: Some(1),
         send_error: String::new(),
+        direction: MailDirection::Outgoing,
     }))
 }
 
@@ -478,4 +490,71 @@ pub async fn attachment(http: &Http, c: &Cloud, key: &str) -> Result<Response, S
         .await?,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clean_addresses, is_valid_email, parse_mail_row, plain_to_html};
+    use crate::adapters::MailDirection;
+    use serde_json::json;
+
+    #[test]
+    fn validates_and_deduplicates_email_addresses() {
+        assert!(is_valid_email("user@example.com"));
+        assert!(!is_valid_email("bad-address"));
+        assert!(!is_valid_email("a@.example.com"));
+        let cleaned = clean_addresses(vec![
+            " Alice@Example.com ".into(),
+            "alice@example.com".into(),
+            "".into(),
+            "bob@example.org".into(),
+        ])
+        .unwrap();
+        assert_eq!(cleaned, vec!["Alice@Example.com", "bob@example.org"]);
+    }
+
+    #[test]
+    fn escapes_plain_text_into_paragraphs() {
+        let html = plain_to_html("hi <script>\nline2\n\nnext & end");
+        assert_eq!(
+            html,
+            "<p>hi &lt;script&gt;<br/>line2</p><p>next &amp; end</p>"
+        );
+    }
+
+    #[test]
+    fn parses_direction_and_send_error_fields() {
+        let incoming_row = json!({
+            "emailId": 10,
+            "accountId": 2,
+            "type": 0,
+            "name": "Alice",
+            "sendEmail": "alice@example.com",
+            "toEmail": "me@example.org",
+            "subject": "Hello",
+            "text": "Body",
+            "unread": 0,
+            "createTime": "2026-12-02 05:30:00"
+        });
+        let m_in = parse_mail_row(&incoming_row, MailDirection::Outgoing).unwrap();
+        assert_eq!(m_in.direction, MailDirection::Incoming);
+        assert!(m_in.unread);
+
+        let failed_sent = json!({
+            "emailId": 11,
+            "accountId": 2,
+            "type": 1,
+            "sendEmail": "me@example.org",
+            "recipient": "[{\"address\":\"peer@example.com\"}]",
+            "subject": "Reply",
+            "status": 8,
+            "message": "{\"message\":\"mailbox unavailable\"}",
+            "createTime": "2026-12-02 05:31:00"
+        });
+        let m_out = parse_mail_row(&failed_sent, MailDirection::Incoming).unwrap();
+        assert_eq!(m_out.direction, MailDirection::Outgoing);
+        assert_eq!(m_out.recipient, "peer@example.com");
+        assert_eq!(m_out.send_status, Some(8));
+        assert_eq!(m_out.send_error, "mailbox unavailable");
+    }
 }

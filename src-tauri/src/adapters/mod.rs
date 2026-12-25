@@ -11,6 +11,14 @@ pub enum Source {
     Temp,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MailDirection {
+    #[default]
+    Incoming,
+    Outgoing,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
@@ -43,6 +51,8 @@ pub struct UnifiedMail {
     pub send_status: Option<i64>,
     #[serde(default)]
     pub send_error: String,
+    #[serde(default)]
+    pub direction: MailDirection,
 }
 
 fn string(row: &Value, field: &str) -> String {
@@ -112,4 +122,28 @@ fn timestamp(raw: &str) -> (String, i64) {
         ))
     }
     parse(raw).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timestamp;
+
+    #[test]
+    fn parses_sqlite_utc_and_iso_timestamps() {
+        let (date, ms) = timestamp("2026-12-02 05:30:00");
+        assert_eq!(date, "2026-12-02T05:30:00Z");
+        assert_eq!(ms, 1_796_189_400_000);
+
+        let (date_ms, ms_frac) = timestamp("2026-12-02T05:30:00.45Z");
+        assert_eq!(date_ms, "2026-12-02T05:30:00.45Z");
+        assert_eq!(ms_frac, 1_796_189_400_450);
+    }
+
+    #[test]
+    fn validates_leap_years_and_rejects_invalid_dates() {
+        assert!(timestamp("2024-02-29 12:00:00").1 > 0);
+        assert_eq!(timestamp("2025-02-29 12:00:00"), (String::new(), 0));
+        assert_eq!(timestamp("2026-13-01 00:00:00"), (String::new(), 0));
+        assert_eq!(timestamp("not-a-date"), (String::new(), 0));
+    }
 }

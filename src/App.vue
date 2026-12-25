@@ -9,6 +9,8 @@ import {
   confirmSecondaryAction,
   exitBatchMode,
   filter,
+  handleCacheWarning,
+  handleTrayFilter,
   init,
   mark,
   mergeIncomingMails,
@@ -176,16 +178,12 @@ onMounted(async () => {
   window.addEventListener("resize", onWinResize);
   window.addEventListener("keydown", keys);
   system.addEventListener("change", applyTheme);
-  await init();
+  // Register real-time listeners BEFORE init() so background sync events emitted
+  // during startup hydration are buffered and merged instead of dropped.
   if (isTauri() && !disposed) {
     const subs = await Promise.all([
       listen<Filter>("tray:filter", (e) => {
-        if (!s.onboarding) {
-          s.settings = false;
-          s.boxDialog = "";
-          s.guide = false;
-          filter(e.payload);
-        }
+        handleTrayFilter(e.payload);
       }),
       listen<SyncNewMailsEvent>("sync:new-mails", (e) => {
         mergeIncomingMails(e.payload.mails);
@@ -201,12 +199,18 @@ onMounted(async () => {
       listen<UpdateProgress>("update:progress", (e) => {
         s.updateProgress = e.payload;
       }),
+      listen<string>("cache:warning", (e) => {
+        handleCacheWarning(e.payload);
+      }),
     ]);
     if (disposed) {
       for (const fn of subs) fn();
-    } else {
-      unlisteners.push(...subs);
+      return;
     }
+    unlisteners.push(...subs);
+  }
+  if (!disposed) {
+    await init();
   }
 });
 

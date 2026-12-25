@@ -14,10 +14,12 @@ import { extractSanitizedPlainText } from "../safe-mail";
 import type {
   Account,
   ComposeDraft,
+  ComposeSubmitSnapshot,
   FetchScope,
   Filter,
   GuideTab,
   Inbox,
+  MailDirection,
   Preferences,
   PublicConfig,
   SendEmailArgs,
@@ -29,7 +31,7 @@ import type {
   UpdateProgress,
 } from "../types/mail";
 
-export const APP_VERSION = "1.10.0";
+export const APP_VERSION = "1.10.1";
 
 const STARRED_STORAGE_KEY = "muxmail:starred:v3";
 const LEGACY_STARRED_V2_KEY = "muxmail:starred:v2";
@@ -140,6 +142,8 @@ const defaults: PublicConfig = {
   tempDecryptError: null,
   cloudMail: null,
   tempMail: null,
+  cloudEpoch: 0,
+  tempEpoch: 0,
 };
 
 const defaultSyncStatus: SyncStatus = {
@@ -210,6 +214,7 @@ export const s = reactive({
   cacheBytes: 0,
   cacheCount: 0,
   cacheUpdatedAt: 0,
+  cacheWarning: "",
   sending: false,
   sidebarOpen: true,
   settings: false,
@@ -237,21 +242,138 @@ const lastSelectedByScope: Record<string, string> = {};
 let starredStore = loadStarredStore();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
+  sentFetchGen = 0,
+  draftSeq = 0,
   lastSentFetchAt = 0,
+  initializing = false,
   timer: ReturnType<typeof setTimeout>;
+let pendingIncoming: { guard: SourceGuard; mails: UnifiedMail[] }[] = [];
+let pendingTrayFilter: Filter | null = null;
+
+export interface SourceGuard {
+  cloudOwner: string | null;
+  cloudEpoch: number | null;
+  tempOwner: string | null;
+  tempEpoch: number | null;
+}
+
+export function rawCloudOwner(): string | null {
+  return s.cfg.cloudMail
+    ? `${s.cfg.cloudMail.url.trim().toLowerCase()}|${s.cfg.cloudMail.email.trim().toLowerCase()}`
+    : null;
+}
+
+export function rawTempOwner(): string | null {
+  return s.cfg.tempMail ? s.cfg.tempMail.url.trim().toLowerCase() : null;
+}
+
+export function captureSourceGuard(): SourceGuard {
+  return {
+    cloudOwner: rawCloudOwner(),
+    cloudEpoch: s.cfg.cloudEpoch ?? null,
+    tempOwner: rawTempOwner(),
+    tempEpoch: s.cfg.tempEpoch ?? null,
+  };
+}
+
+export function sourceIdentity(
+  source: Source,
+  guard?: SourceGuard,
+): { owner: string | null; epoch: number | null } {
+  const g = guard ?? captureSourceGuard();
+  return source === "cloud"
+    ? { owner: g.cloudOwner, epoch: g.cloudEpoch }
+    : { owner: g.tempOwner, epoch: g.tempEpoch };
+}
+
+export function isSourceGuardValid(guard: SourceGuard, source: Source): boolean {
+  if (source === "cloud") {
+    const curOwner = rawCloudOwner();
+    if (!guard.cloudOwner || guard.cloudOwner !== curOwner) return false;
+    const curEpoch = s.cfg.cloudEpoch ?? null;
+    if (guard.cloudEpoch !== null && curEpoch !== null && guard.cloudEpoch !== curEpoch) {
+      return false;
+    }
+    return true;
+  }
+  const curOwner = rawTempOwner();
+  if (!guard.tempOwner || guard.tempOwner !== curOwner) return false;
+  const curEpoch = s.cfg.tempEpoch ?? null;
+  if (guard.tempEpoch !== null && curEpoch !== null && guard.tempEpoch !== curEpoch) {
+    return false;
+  }
+  return true;
+}
 
 export function cloudOwnerKey(): string {
-  return s.cfg.cloudMail
-    ? `cloud:${s.cfg.cloudMail.url.toLowerCase()}|${s.cfg.cloudMail.email.toLowerCase()}`
-    : "";
+  const raw = rawCloudOwner();
+  return raw ? `cloud:${raw}` : "";
 }
 
 export function tempOwnerKey(): string {
-  return s.cfg.tempMail ? `temp:${s.cfg.tempMail.url.toLowerCase()}` : "";
+  const raw = rawTempOwner();
+  return raw ? `temp:${raw}` : "";
 }
 
 export function ownerScopeKey(): string {
   return `${cloudOwnerKey()}::${tempOwnerKey()}` || "_none";
+}
+
+function isTempAddressKey(k: string, address: string): boolean {
+  try {
+    const parsed = JSON.parse(k);
+    return Array.isArray(parsed) && parsed[0] === "temp" && parsed[1] === address;
+  } catch {
+    return false;
+  }
+}
+
+function withDirection(m: UnifiedMail, fallback: MailDirection): UnifiedMail {
+  if (m.source === "temp") {
+    return m.direction === "incoming" ? m : { ...m, direction: "incoming" };
+  }
+  if (m.direction === "incoming" || m.direction === "outgoing") return m;
+  return { ...m, direction: fallback };
+}
+
+function setMailReadLocally(targetKey: string, source: Source) {
+  if (source === "temp") localRead.add(targetKey);
+  for (const pool of [s.mails, s.inboxPool, s.sentPool, s.starredPool]) {
+    for (const row of pool) {
+      if (keyOf(row) === targetKey && row.unread) {
+        row.unread = false;
+      }
+    }
+  }
+  if (s.activeMail && keyOf(s.activeMail) === targetKey && s.activeMail.unread) {
+    s.activeMail.unread = false;
+  }
+}
+
+export function handleCacheWarning(message: string) {
+  s.cacheWarning = message;
+}
+
+export function dismissCacheWarning() {
+  s.cacheWarning = "";
+}
+
+export function handleTrayFilter(f: Filter) {
+  if (initializing) {
+    pendingTrayFilter = f;
+    return;
+  }
+  if (!s.onboarding) {
+    s.settings = false;
+    s.boxDialog = "";
+    s.guide = false;
+    filter(f);
+  }
+}
+
+export function downloadCloudAttachment(key: string, filename: string) {
+  const { owner, epoch } = sourceIdentity("cloud");
+  return api.download(key, filename, owner, epoch);
 }
 
 function listScopeKey(): string {
@@ -427,11 +549,12 @@ async function hydrateFromCache() {
     s.cacheCount = cached.mailCount ?? cached.mails.length;
     s.cacheUpdatedAt = cached.updatedAtMs;
     if (cached.mails.length && !s.mails.length) {
-      s.mails = cached.mails;
-      s.inboxPool = cached.mails;
+      const normalized = cached.mails.map((m) => withDirection(m, "incoming"));
+      s.mails = normalized;
+      s.inboxPool = normalized;
       s.accounts = cached.cloudAccounts;
       s.usingCache = true;
-      upsertStarredSnapshots(cached.mails);
+      upsertStarredSnapshots(normalized);
     }
   } catch {
     // Non-fatal: live fetch will still run immediately.
@@ -443,6 +566,7 @@ export async function clearMailCache() {
   s.cacheBytes = 0;
   s.cacheCount = 0;
   s.cacheUpdatedAt = 0;
+  s.cacheWarning = "";
   s.usingCache = false;
   notify("本地离线邮件缓存已清空");
 }
@@ -503,28 +627,54 @@ export async function installUpdate() {
 }
 
 export async function init() {
-  if (isTauri()) {
-    try {
-      await loadConfig();
-      await loadSyncStatus();
-    } catch (e) {
-      s.startupError = String(e);
+  initializing = true;
+  pendingIncoming = [];
+  pendingTrayFilter = null;
+  try {
+    if (isTauri()) {
+      try {
+        await loadConfig();
+        await loadSyncStatus();
+      } catch (e) {
+        s.startupError = String(e);
+      }
+    }
+    s.onboarding = s.cfg.needsOnboarding;
+    if (!s.onboarding) {
+      await hydrateFromCache();
+    }
+    s.ready = true;
+    if (!s.onboarding) await refresh();
+  } finally {
+    initializing = false;
+    if (pendingIncoming.length && !s.onboarding) {
+      const queued = pendingIncoming;
+      pendingIncoming = [];
+      for (const batch of queued) {
+        const validMails = batch.mails.filter((m) =>
+          isSourceGuardValid(batch.guard, m.source),
+        );
+        if (validMails.length) mergeIncomingMails(validMails);
+      }
+    } else {
+      pendingIncoming = [];
+    }
+    if (pendingTrayFilter) {
+      const nextFilter = pendingTrayFilter;
+      pendingTrayFilter = null;
+      handleTrayFilter(nextFilter);
     }
   }
-  s.onboarding = s.cfg.needsOnboarding;
-  if (!s.onboarding) {
-    await hydrateFromCache();
-  }
-  s.ready = true;
-  if (!s.onboarding) await refresh();
 }
 
 export function resetList() {
   ++generation;
+  ++sentFetchGen;
   s.loading = false;
   s.loadingCloud = false;
   s.loadingTemp = false;
   s.usingCache = false;
+  s.cacheWarning = "";
   s.initialSyncDone = false;
   s.mails = [];
   s.inboxPool = [];
@@ -549,16 +699,41 @@ export function resetList() {
   s.batchMode = false;
   s.checkedKeys = [];
   localRead.clear();
+  pendingIncoming = [];
   for (const k of Object.keys(lastSelectedByScope))
     delete lastSelectedByScope[k];
   searchSeed = [];
 }
 
 export async function connectionChanged() {
+  const prevCloudOwner = rawCloudOwner();
+  const prevCloudEpoch = s.cfg.cloudEpoch ?? null;
+  const savedQuickDrafts = { ...s.quickDrafts };
+  const savedQuickDraftRevs = { ...s.quickDraftRevs };
   resetList();
   await loadConfig();
   await loadSyncStatus();
   await refreshCacheStats();
+
+  const curCloudOwner = rawCloudOwner();
+  const curCloudEpoch = s.cfg.cloudEpoch ?? null;
+  const cloudSame =
+    Boolean(s.cfg.cloudMail) &&
+    prevCloudOwner !== null &&
+    prevCloudOwner === curCloudOwner &&
+    (prevCloudEpoch === null || curCloudEpoch === null || prevCloudEpoch === curCloudEpoch);
+
+  if (cloudSame) {
+    // Only temp mail changed: keep current cloud quick drafts intact.
+    s.quickDrafts = savedQuickDrafts;
+    s.quickDraftRevs = savedQuickDraftRevs;
+  }
+  // Always isolate full compose draft when Cloud Mail disconnected, switched account, or rotated epoch.
+  if (s.compose && !isComposeOwnerCurrent(s.compose)) {
+    s.compose = null;
+    s.composeMinimized = false;
+  }
+
   if (s.cfg.needsOnboarding) {
     s.onboardingRevision++;
     s.filter = "all";
@@ -580,8 +755,8 @@ export async function enter() {
 
 function currentFetchScope(append: boolean): FetchScope {
   if (append) return "cloud";
-  if (s.filter === "cloud" || s.kind === 1) return "cloud";
   if (s.filter === "temp") return "temp";
+  if (s.filter === "cloud") return "cloud";
   return "all";
 }
 
@@ -591,6 +766,12 @@ function applyInboxPayload(
   append: boolean,
   tempAddr: string | null,
 ) {
+  if (res.cacheWarning) {
+    s.cacheWarning = res.cacheWarning;
+  } else if (res.cacheWarning === null) {
+    s.cacheWarning = "";
+  }
+
   if (scope === "all") {
     s.errors = res.errors;
   } else {
@@ -604,6 +785,11 @@ function applyInboxPayload(
     scope !== "temp" && res.errors.some((e) => e.source === "cloud");
   const tempFailed =
     scope !== "cloud" && res.errors.some((e) => e.source === "temp");
+
+  const isSentPayload = s.kind === 1 && s.filter === "cloud";
+  const normalizedIncoming = res.mails.map((m) =>
+    withDirection(m, isSentPayload && m.source === "cloud" ? "outgoing" : "incoming"),
+  );
 
   const rows = new Map<string, UnifiedMail>();
   if (s.serverSearch) for (const m of searchSeed) rows.set(keyOf(m), m);
@@ -620,22 +806,47 @@ function applyInboxPayload(
       (m.source === "temp" && tempFailed);
     if (keep) rows.set(keyOf(m), m);
   }
-  for (const m of res.mails) {
+  for (const m of normalizedIncoming) {
     if (localRead.has(keyOf(m))) m.unread = false;
     rows.set(keyOf(m), m);
   }
   s.mails = [...rows.values()].sort(
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
-  if (s.kind === 1 && s.filter === "cloud") {
+  if (isSentPayload) {
     mergePool(
       "sent",
-      res.mails.filter((m) => m.source === "cloud"),
+      normalizedIncoming.filter((m) => m.source === "cloud"),
     );
+  } else if (!append && !s.serverSearch) {
+    const replaceCloudAll = scope !== "temp" && !cloudFailed && s.account === null;
+    const replaceCloudAcc = scope === "cloud" && !cloudFailed && s.account !== null;
+    const replaceTempAll = scope !== "cloud" && !tempFailed && !tempAddr;
+    const replaceTempOne = scope === "temp" && !tempFailed && Boolean(tempAddr);
+    const poolRows = new Map<string, UnifiedMail>();
+    for (const old of s.inboxPool) {
+      if (old.source === "cloud") {
+        if (replaceCloudAll) continue;
+        if (replaceCloudAcc && old.accountId === s.account) continue;
+      } else {
+        if (replaceTempAll) continue;
+        if (replaceTempOne && old.tempAddress === tempAddr) continue;
+      }
+      poolRows.set(keyOf(old), old);
+    }
+    for (const m of normalizedIncoming) {
+      if (m.direction !== "outgoing") poolRows.set(keyOf(m), m);
+    }
+    s.inboxPool = [...poolRows.values()]
+      .sort((a, b) => b.timestampMs - a.timestampMs || b.id - a.id)
+      .slice(0, 260);
   } else {
-    mergePool("inbox", s.mails);
+    mergePool(
+      "inbox",
+      normalizedIncoming.filter((m) => m.direction !== "outgoing"),
+    );
   }
-  upsertStarredSnapshots(res.mails);
+  upsertStarredSnapshots(normalizedIncoming);
 
   if (s.activeMail) {
     const updated = s.mails.find((x) => keyOf(x) === keyOf(s.activeMail!));
@@ -823,14 +1034,50 @@ export async function refresh(append = false, forcedScope?: FetchScope) {
 }
 
 export function mergeIncomingMails(incoming: UnifiedMail[]) {
-  if (!incoming.length || s.onboarding) return;
+  if (!incoming.length) return;
+  if (initializing) {
+    pendingIncoming.push({ guard: captureSourceGuard(), mails: incoming });
+    return;
+  }
+  if (s.onboarding) return;
+
+  const liveTemp = new Set(
+    (s.cfg.tempMail?.mailboxes ?? []).map((b) => b.address),
+  );
+  const filtered = incoming
+    .filter((m) => {
+      if (m.source === "temp") {
+        if (!s.cfg.tempMail) return false;
+        if (m.tempAddress && !liveTemp.has(m.tempAddress)) return false;
+      } else if (!s.cfg.cloudMail) {
+        return false;
+      }
+      return true;
+    })
+    .map((m) => {
+      const normalized = withDirection(m, "incoming");
+      if (localRead.has(keyOf(normalized))) normalized.unread = false;
+      return normalized;
+    });
+  if (!filtered.length) return;
+
+  // Always update inboxPool & starred snapshots even while viewing Sent or Search
+  // so sidebar unread badges and starred items stay accurate in real time.
+  mergePool(
+    "inbox",
+    filtered.filter((m) => m.direction !== "outgoing"),
+  );
+  upsertStarredSnapshots(filtered);
+  s.lastSyncedAt = Date.now();
+  void refreshCacheStats();
+
   if (s.filter === "cloud" && s.kind === 1) return;
   if (s.serverSearch) return;
 
   const rows = new Map<string, UnifiedMail>();
   for (const m of s.mails) rows.set(keyOf(m), m);
   let added = 0;
-  for (const m of incoming) {
+  for (const m of filtered) {
     if (
       m.source === "cloud" &&
       s.filter === "cloud" &&
@@ -841,21 +1088,16 @@ export function mergeIncomingMails(incoming: UnifiedMail[]) {
     }
     const k = keyOf(m);
     if (!rows.has(k)) added++;
-    if (localRead.has(k)) m.unread = false;
     rows.set(k, m);
   }
   if (added === 0) return;
   s.mails = [...rows.values()].sort(
     (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
   );
-  mergePool("inbox", incoming);
-  upsertStarredSnapshots(incoming);
   s.usingCache = false;
-  s.lastSyncedAt = Date.now();
-  if (incoming.some((m) => m.source === "cloud")) {
-    s.total += incoming.filter((m) => m.source === "cloud").length;
+  if (filtered.some((m) => m.source === "cloud")) {
+    s.total += filtered.filter((m) => m.source === "cloud").length;
   }
-  void refreshCacheStats();
 }
 
 // Starred view aggregates from independent starredPool + all loaded pools so switching
@@ -965,6 +1207,8 @@ export async function refreshSentHistory(
   if (!isTauri() || !s.cfg.cloudMail) return false;
   const now = Date.now();
   if (!force && now - lastSentFetchAt < 30_000) return true;
+  const ticket = ++sentFetchGen;
+  const guard = captureSourceGuard();
   lastSentFetchAt = now;
   try {
     const res = await api.inbox({
@@ -975,12 +1219,18 @@ export async function refreshSentHistory(
       scope: "cloud",
       tempAddress: null,
     });
+    if (ticket !== sentFetchGen || !isSourceGuardValid(guard, "cloud")) {
+      return false;
+    }
     const cloudErr = res.errors.find((e) => e.source === "cloud");
     if (cloudErr) {
+      lastSentFetchAt = 0;
       if (throwOnError) throw new Error(cloudErr.message);
       return false;
     }
-    const sent = res.mails.filter((m) => m.source === "cloud");
+    const sent = res.mails
+      .filter((m) => m.source === "cloud")
+      .map((m) => withDirection(m, "outgoing"));
     if (sent.length) {
       mergePool("sent", sent);
       const sentMap = new Map(sent.map((m) => [keyOf(m), m]));
@@ -999,6 +1249,7 @@ export async function refreshSentHistory(
     }
     return true;
   } catch (e) {
+    if (ticket === sentFetchGen) lastSentFetchAt = 0;
     if (throwOnError) throw e;
     return false;
   }
@@ -1011,6 +1262,66 @@ export function extractEmailAddr(raw: string): string {
   if (angle) return angle[1].toLowerCase();
   const token = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.exec(s0);
   return token ? token[0].toLowerCase() : s0.toLowerCase();
+}
+
+export function extractAllEmailAddrs(raw: string): string[] {
+  if (!raw.trim()) return [];
+  const out: string[] = [];
+  for (const part of raw.split(/[,;，；\n\r]+/)) {
+    const addr = extractEmailAddr(part);
+    if (addr && !out.includes(addr)) out.push(addr);
+  }
+  return out;
+}
+
+export interface SentMatchSummary {
+  delivered: UnifiedMail[];
+  acceptedOrDelayed: UnifiedMail[];
+  failed: UnifiedMail[];
+}
+
+export function matchSentCandidates(
+  sentPool: UnifiedMail[],
+  snapshot: ComposeSubmitSnapshot,
+): SentMatchSummary {
+  const wantedTo = new Set(
+    snapshot.to.map((x) => extractEmailAddr(x)).filter(Boolean),
+  );
+  const wantedSubj = snapshot.subject.trim().toLowerCase();
+  const wantedAccEmail = snapshot.accountEmail.trim().toLowerCase();
+  const minTs = snapshot.startedAt
+    ? snapshot.startedAt - 90_000
+    : Date.now() - 5 * 60_000;
+
+  const delivered: UnifiedMail[] = [];
+  const acceptedOrDelayed: UnifiedMail[] = [];
+  const failed: UnifiedMail[] = [];
+
+  for (const m of sentPool) {
+    if (m.source !== "cloud") continue;
+    if (m.timestampMs > 0 && m.timestampMs < minTs) continue;
+    const sameAcc =
+      m.accountId === snapshot.accountId ||
+      (wantedAccEmail &&
+        extractEmailAddr(m.senderAddress) === wantedAccEmail);
+    if (!sameAcc) continue;
+
+    const recAddrs = new Set(extractAllEmailAddrs(m.recipient));
+    if (wantedTo.size === 0 || recAddrs.size !== wantedTo.size) continue;
+    if (![...wantedTo].every((addr) => recAddrs.has(addr))) continue;
+
+    const mailSubj = (m.subject || "").trim().toLowerCase();
+    if (mailSubj !== wantedSubj) continue;
+
+    if (isSendFailed(m)) {
+      failed.push(m);
+    } else if (m.sendStatus === 2) {
+      delivered.push(m);
+    } else {
+      acceptedOrDelayed.push(m);
+    }
+  }
+  return { delivered, acceptedOrDelayed, failed };
 }
 
 /**
@@ -1040,9 +1351,11 @@ export function findSameDomainTempConflicts(
 
 export function isOutgoingMail(m: UnifiedMail): boolean {
   if (m.source !== "cloud") return false;
+  if (m.direction === "outgoing") return true;
+  if (m.direction === "incoming") return false;
   const k = keyOf(m);
   if (s.sentPool.some((x) => keyOf(x) === k)) return true;
-  if (s.filter === "cloud" && s.kind === 1) return true;
+  if (s.inboxPool.some((x) => keyOf(x) === k)) return false;
   const own = new Set(s.accounts.map((a) => a.email.toLowerCase()));
   if (!own.size) return false;
   const from = extractEmailAddr(m.senderAddress);
@@ -1138,14 +1451,24 @@ watch(
     clearTimeout(autoReadTimer);
     if (!mail || !mail.unread || !isTauri()) return;
     const targetKey = keyOf(mail);
+    const guard = captureSourceGuard();
     autoReadTimer = setTimeout(() => {
       const cur = selected.value;
-      if (!cur || keyOf(cur) !== targetKey || !cur.unread) return;
+      if (
+        !cur ||
+        keyOf(cur) !== targetKey ||
+        !cur.unread ||
+        !isSourceGuardValid(guard, cur.source)
+      ) {
+        return;
+      }
+      const { owner, epoch } = sourceIdentity(cur.source, guard);
       void api
-        .read(cur.source, cur.id, cur.tempAddress)
+        .read(cur.source, cur.id, cur.tempAddress, owner, epoch)
         .then(() => {
-          cur.unread = false;
-          if (cur.source === "temp") localRead.add(targetKey);
+          if (isSourceGuardValid(guard, cur.source)) {
+            setMailReadLocally(targetKey, cur.source);
+          }
         })
         .catch(() => {
           // Silent on auto-read; user can still click manual mark-read.
@@ -1159,14 +1482,27 @@ export const unreadCounts = computed(() => {
     temp = 0;
   const byAccount: Record<number, number> = {};
   const byTemp: Record<string, number> = {};
+  const seen = new Map<string, UnifiedMail>();
+
+  // Aggregate from the independent inboxPool first so switching to Sent, single account,
+  // single temp box, Starred, or Search never wipes sidebar unread badges.
+  for (const m of s.inboxPool) {
+    if (!isOutgoingMail(m)) seen.set(keyOf(m), m);
+  }
   for (const m of s.mails) {
+    if (!isOutgoingMail(m)) seen.set(keyOf(m), m);
+  }
+
+  for (const m of seen.values()) {
     if (!m.unread) continue;
     if (m.source === "cloud") {
+      if (!s.cfg.cloudMail) continue;
       cloud++;
       if (m.accountId !== null) {
         byAccount[m.accountId] = (byAccount[m.accountId] ?? 0) + 1;
       }
     } else {
+      if (!s.cfg.tempMail) continue;
       temp++;
       if (m.tempAddress) {
         byTemp[m.tempAddress] = (byTemp[m.tempAddress] ?? 0) + 1;
@@ -1175,6 +1511,21 @@ export const unreadCounts = computed(() => {
   }
   return { all: cloud + temp, cloud, temp, byAccount, byTemp };
 });
+
+function applyScopeState(
+  f: Filter,
+  account: number | null = null,
+  address = "",
+  kind: 0 | 1 = 0,
+) {
+  s.menu = false;
+  s.batchMode = false;
+  s.checkedKeys = [];
+  s.filter = f;
+  s.account = f === "cloud" && kind === 0 ? account : null;
+  s.address = f === "temp" ? address : "";
+  s.kind = f === "cloud" ? kind : 0;
+}
 
 export function filter(
   f: Filter,
@@ -1199,10 +1550,7 @@ export function filter(
 
   const sameCloudQuery =
     s.filter === f && s.account === account && s.kind === kind;
-  s.filter = f;
-  s.account = account;
-  s.address = address;
-  s.kind = kind;
+  applyScopeState(f, account, address, kind);
 
   const remembered = lastSelectedByScope[listScopeKey()] || "";
   const hit = remembered
@@ -1298,16 +1646,73 @@ export async function toggleDnd(enabled: boolean) {
   s.syncStatus.dnd = enabled;
 }
 
-export function openCompose(preset?: Partial<ComposeDraft>) {
+function nextDraftId(): string {
+  return `draft-${Date.now()}-${++draftSeq}`;
+}
+
+export function hasComposeContent(draft: ComposeDraft | null): boolean {
+  if (!draft) return false;
+  return (
+    Boolean(draft.dirty) ||
+    Boolean(draft.to.trim()) ||
+    Boolean(draft.cc.trim()) ||
+    Boolean(draft.bcc.trim()) ||
+    Boolean(draft.subject.trim()) ||
+    Boolean(draft.text.trim()) ||
+    (draft.attachments?.length ?? 0) > 0
+  );
+}
+
+export function isComposeOwnerCurrent(draft: ComposeDraft | null): boolean {
+  if (!draft || !s.cfg.cloudMail) return false;
+  const curOwner = rawCloudOwner();
+  if (!curOwner || draft.ownerKey !== curOwner) return false;
+  const curEpoch = s.cfg.cloudEpoch ?? null;
+  if (
+    draft.cloudEpoch !== null &&
+    curEpoch !== null &&
+    draft.cloudEpoch !== curEpoch
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function touchComposeDraft() {
+  if (!s.compose) return;
+  s.compose.revision = (s.compose.revision ?? 0) + 1;
+  s.compose.dirty = true;
+}
+
+export function openCompose(
+  preset?: Partial<ComposeDraft>,
+  forceReplace = false,
+) {
   if (!s.cfg.cloudMail) {
     s.settingsEditTarget = "cloud";
     s.settingsTab = "connections";
     s.settings = true;
     return;
   }
+  // Drop stale compose draft if cloud account changed before opening.
+  if (s.compose && !isComposeOwnerCurrent(s.compose)) {
+    s.compose = null;
+    s.composeMinimized = false;
+  }
   // If user has a minimized in-session draft and opens fresh compose without preset, resume it!
   if (!preset && s.compose && s.composeMinimized) {
     s.composeMinimized = false;
+    return;
+  }
+  // Protect an existing non-empty draft (e.g. minimized) from silent overwrite on forward/expand.
+  if (preset && !forceReplace && s.compose && hasComposeContent(s.compose)) {
+    ask(
+      "当前已有未发送的邮件草稿，继续将覆盖原草稿。确认覆盖？",
+      async () => {
+        openCompose(preset, true);
+      },
+      { confirmLabel: "覆盖并新建" },
+    );
     return;
   }
   // For fresh compose, only auto-select when user is scoped to an alias or has a single account;
@@ -1323,6 +1728,10 @@ export function openCompose(preset?: Partial<ComposeDraft>) {
   s.menu = false;
   s.composeMinimized = false;
   s.compose = {
+    draftId: nextDraftId(),
+    revision: 0,
+    ownerKey: rawCloudOwner() ?? "",
+    cloudEpoch: s.cfg.cloudEpoch ?? null,
     accountId: defaultAccount,
     sendType: preset?.sendType ?? "",
     replyEmailId: preset?.replyEmailId ?? null,
@@ -1331,9 +1740,12 @@ export function openCompose(preset?: Partial<ComposeDraft>) {
     bcc: preset?.bcc ?? "",
     subject: preset?.subject ?? "",
     text: preset?.text ?? "",
-    attachments: preset?.attachments ?? [],
+    attachments: preset?.attachments ? [...preset.attachments] : [],
     forwardedAttachmentNote: preset?.forwardedAttachmentNote ?? "",
     dirty: false,
+    uncertainSend: false,
+    lastSubmit: null,
+    lastSendError: "",
   };
 }
 
@@ -1344,20 +1756,18 @@ export function minimizeCompose() {
 
 export function restoreCompose() {
   if (!s.compose) return;
+  if (!isComposeOwnerCurrent(s.compose)) {
+    s.compose = null;
+    s.composeMinimized = false;
+    notify("主力账号已变更，旧账号草稿已隔离清理", "error");
+    return;
+  }
   s.composeMinimized = false;
 }
 
 export function closeCompose(force = false) {
   if (!s.compose) return;
-  const hasContent =
-    Boolean(s.compose.dirty) ||
-    Boolean(s.compose.to.trim()) ||
-    Boolean(s.compose.cc.trim()) ||
-    Boolean(s.compose.bcc.trim()) ||
-    Boolean(s.compose.subject.trim()) ||
-    Boolean(s.compose.text.trim()) ||
-    (s.compose.attachments?.length ?? 0) > 0;
-  if (!force && hasContent) {
+  if (!force && hasComposeContent(s.compose)) {
     ask("放弃当前正在撰写的邮件草稿？", async () => {
       s.compose = null;
       s.composeMinimized = false;
@@ -1370,29 +1780,53 @@ export function closeCompose(force = false) {
 
 export const requestCloseCompose = () => closeCompose(false);
 
+export type SendOutcome =
+  | "accepted"
+  | "delivered"
+  | "delayed"
+  | "failed"
+  | "uncertain"
+  | "error"
+  | "stale";
+
 export interface SendResult {
   ok: boolean;
+  outcome: SendOutcome;
   uncertain: boolean;
+  error?: string;
+  mail?: UnifiedMail;
 }
 
 export async function sendEmail(args: SendEmailArgs): Promise<SendResult> {
-  if (s.sending) return { ok: false, uncertain: false };
+  if (s.sending) return { ok: false, outcome: "error", uncertain: false };
+  const guard = captureSourceGuard();
+  const { owner, epoch } = sourceIdentity("cloud", guard);
+  if (
+    (args.expectedOwner && args.expectedOwner !== owner) ||
+    (args.expectedEpoch !== undefined &&
+      args.expectedEpoch !== null &&
+      epoch !== null &&
+      args.expectedEpoch !== epoch)
+  ) {
+    notify("主力邮局账号已变更，已阻止跨账号发信", "error");
+    return { ok: false, outcome: "stale", uncertain: false };
+  }
   s.sending = true;
   s.uncertainSend = "";
   try {
-    const sent = await api.sendCloudEmail(args);
-    if (isSendFailed(sent)) {
-      notify(
-        `${sendStatusLabel(sent)}：${sent.sendError || "收件人不存在或被邮局退回"}`,
-        "error",
-      );
-    } else {
-      notify(args.sendType === "reply" ? "邮局已受理回复" : "邮局已受理发信");
+    const sent = await api.sendCloudEmail({
+      ...args,
+      expectedOwner: args.expectedOwner ?? owner,
+      expectedEpoch: args.expectedEpoch ?? epoch,
+    });
+    if (!isSourceGuardValid(guard, "cloud")) {
+      return { ok: false, outcome: "stale", uncertain: false };
     }
     const acc = s.accounts.find((a) => a.accountId === args.accountId);
     const optimistic: UnifiedMail = {
       ...sent,
       source: "cloud",
+      direction: "outgoing",
       id: sent.id > 0 ? sent.id : -Date.now(),
       accountId: sent.accountId ?? args.accountId,
       sender: sent.sender || args.name || acc?.name || acc?.email || "我",
@@ -1413,19 +1847,62 @@ export async function sendEmail(args: SendEmailArgs): Promise<SendResult> {
         (a, b) => b.timestampMs - a.timestampMs || b.id - a.id,
       );
     }
-    setTimeout(() => void refreshSentHistory(true), 1200);
-    return { ok: true, uncertain: false };
+    setTimeout(() => {
+      if (isSourceGuardValid(guard, "cloud")) {
+        void refreshSentHistory(true);
+      }
+    }, 1200);
+
+    if (isSendFailed(sent)) {
+      const errMsg = `${sendStatusLabel(sent)}：${sent.sendError || "收件人不存在或被邮局退回"}`;
+      notify(`${errMsg}（草稿已保留）`, "error");
+      return {
+        ok: false,
+        outcome: "failed",
+        uncertain: false,
+        error: errMsg,
+        mail: optimistic,
+      };
+    }
+    if (sent.sendStatus === 2) {
+      notify(args.sendType === "reply" ? "回复已送达" : "邮件已送达");
+      return {
+        ok: true,
+        outcome: "delivered",
+        uncertain: false,
+        mail: optimistic,
+      };
+    }
+    if (sent.sendStatus === 5) {
+      notify("邮局已受理，当前投递延迟，将自动重试");
+      return {
+        ok: true,
+        outcome: "delayed",
+        uncertain: false,
+        mail: optimistic,
+      };
+    }
+    notify(args.sendType === "reply" ? "邮局已受理回复" : "邮局已受理发信");
+    return {
+      ok: true,
+      outcome: "accepted",
+      uncertain: false,
+      mail: optimistic,
+    };
   } catch (e) {
+    if (!isSourceGuardValid(guard, "cloud")) {
+      return { ok: false, outcome: "stale", uncertain: false };
+    }
     const msg = String(e);
     const uncertain = /超时|timeout|中断|连接失败|network/i.test(msg);
     if (uncertain) {
       s.uncertainSend =
         "发送请求超时或连接中断，邮局可能已受理。已保留草稿，请先查看「已发送」避免重复发信。";
       notify("发送结果待确认，已保留草稿，请先检查「已发送」", "error");
-    } else {
-      notify(msg, "error");
+      return { ok: false, outcome: "uncertain", uncertain: true, error: msg };
     }
-    return { ok: false, uncertain };
+    notify(msg, "error");
+    return { ok: false, outcome: "error", uncertain: false, error: msg };
   } finally {
     s.sending = false;
   }
@@ -1454,27 +1931,77 @@ export async function confirmSecondaryAction() {
   if (confirm?.secondaryAction) await action(confirm.secondaryAction);
 }
 
+function purgeTempAddressState(address: string) {
+  const keepMail = (m: UnifiedMail) =>
+    !(m.source === "temp" && m.tempAddress === address);
+  searchSeed = searchSeed.filter(keepMail);
+  s.mails = s.mails.filter(keepMail);
+  s.inboxPool = s.inboxPool.filter(keepMail);
+  s.starredPool = s.starredPool.filter(keepMail);
+  s.checkedKeys = s.checkedKeys.filter((k) => !isTempAddressKey(k, address));
+  s.errors = s.errors.filter(
+    (e) => !(e.source === "temp" && e.address === address),
+  );
+  for (const k of [...localRead]) {
+    if (isTempAddressKey(k, address)) localRead.delete(k);
+  }
+  for (const [scopeKey, selKey] of Object.entries(lastSelectedByScope)) {
+    if (scopeKey.endsWith(`|${address}`) || isTempAddressKey(selKey, address)) {
+      delete lastSelectedByScope[scopeKey];
+    }
+  }
+  const tKey = tempOwnerKey();
+  if (tKey && starredStore[tKey]?.length) {
+    const next = starredStore[tKey].filter((k) => !isTempAddressKey(k, address));
+    if (next.length !== starredStore[tKey].length) {
+      starredStore[tKey] = next;
+      saveStarredStore(starredStore);
+    }
+  }
+  syncStarredForOwner();
+  if (s.address === address) s.address = "";
+  if (
+    (s.activeMail?.source === "temp" && s.activeMail.tempAddress === address) ||
+    isTempAddressKey(s.selected, address)
+  ) {
+    selectMail(null);
+  }
+}
+
 export function destroy(address: string, localOnly = false) {
+  const guard = captureSourceGuard();
+  const runLocalRemove = async () => {
+    if (!isSourceGuardValid(guard, "temp")) {
+      notify("临时邮局连接已变更，操作已取消", "error");
+      return;
+    }
+    const { owner, epoch } = sourceIdentity("temp", guard);
+    await api.destroy(address, true, owner, epoch);
+    if (!isSourceGuardValid(guard, "temp")) return;
+    purgeTempAddressState(address);
+    await loadConfig();
+    await refresh(false, "temp");
+    notify("已从本机移除该临时邮箱");
+  };
+
   if (localOnly) {
     ask(
       `仅从本机移除 ${address} 的本地凭证与缓存？（不会调用远端销毁接口）`,
-      async () => {
-        await api.destroy(address, true);
-        if (s.address === address) s.address = "";
-        if (s.activeMail?.tempAddress === address) selectMail(null);
-        await loadConfig();
-        await refresh(false, "temp");
-        notify("已从本机移除该临时邮箱");
-      },
+      runLocalRemove,
       { confirmLabel: "仅从本机移除" },
     );
     return;
   }
   ask(`销毁 ${address}？服务器上的邮箱和本地凭证将被移除。`, async () => {
+    if (!isSourceGuardValid(guard, "temp")) {
+      notify("临时邮局连接已变更，操作已取消", "error");
+      return;
+    }
+    const { owner, epoch } = sourceIdentity("temp", guard);
     try {
-      await api.destroy(address, false);
-      if (s.address === address) s.address = "";
-      if (s.activeMail?.tempAddress === address) selectMail(null);
+      await api.destroy(address, false, owner, epoch);
+      if (!isSourceGuardValid(guard, "temp")) return;
+      purgeTempAddressState(address);
       await loadConfig();
       await refresh(false, "temp");
       notify("临时邮箱已销毁");
@@ -1489,13 +2016,7 @@ export function destroy(address: string, localOnly = false) {
           {
             confirmLabel: "去更新站点密码",
             secondaryLabel: "仅从本机移除",
-            secondaryAction: async () => {
-              await api.destroy(address, true);
-              if (s.address === address) s.address = "";
-              await loadConfig();
-              await refresh(false, "temp");
-              notify("已从本机移除该临时邮箱");
-            },
+            secondaryAction: runLocalRemove,
           },
         );
       } else if (msg.startsWith("JWT_AUTH:")) {
@@ -1507,28 +2028,11 @@ export function destroy(address: string, localOnly = false) {
           {
             confirmLabel: "重新导入凭证",
             secondaryLabel: "仅从本机移除",
-            secondaryAction: async () => {
-              await api.destroy(address, true);
-              if (s.address === address) s.address = "";
-              await loadConfig();
-              await refresh(false, "temp");
-              notify("已从本机移除该临时邮箱");
-            },
+            secondaryAction: runLocalRemove,
           },
         );
       } else {
-        ask(
-          msg,
-          async () => {
-            await api.destroy(address, true);
-            if (s.address === address) s.address = "";
-            if (s.activeMail?.tempAddress === address) selectMail(null);
-            await loadConfig();
-            await refresh(false, "temp");
-            notify("已从本机移除该临时邮箱");
-          },
-          { confirmLabel: "仅从本机移除" },
-        );
+        ask(msg, runLocalRemove, { confirmLabel: "仅从本机移除" });
       }
     }
   });
@@ -1557,8 +2061,10 @@ export async function makeBox(
     s.boxDialog = "";
     s.menu = false;
     await loadConfig();
-    s.filter = "temp";
-    s.address = box.address;
+    applyScopeState("temp", null, box.address, 0);
+    s.search = "";
+    s.serverSearch = "";
+    searchSeed = [];
     selectMail(null);
     notify(
       jwt === undefined
@@ -1593,20 +2099,34 @@ export function toggleQuickTheme() {
 }
 
 export function mark(m: UnifiedMail) {
+  const guard = captureSourceGuard();
+  const targetKey = keyOf(m);
   return action(async () => {
-    await api.read(m.source, m.id, m.tempAddress);
-    m.unread = false;
-    if (m.source === "temp") localRead.add(keyOf(m));
+    if (!isSourceGuardValid(guard, m.source)) {
+      throw new Error("邮局连接已变更，请重试");
+    }
+    const { owner, epoch } = sourceIdentity(m.source, guard);
+    await api.read(m.source, m.id, m.tempAddress, owner, epoch);
+    if (isSourceGuardValid(guard, m.source)) {
+      setMailReadLocally(targetKey, m.source);
+    }
   });
 }
 
 export function remove(m: UnifiedMail) {
+  const guard = captureSourceGuard();
   ask(`删除「${m.subject || "无主题"}」？此操作不可撤销。`, async () => {
+    if (!isSourceGuardValid(guard, m.source)) {
+      notify("邮局连接已变更，已取消删除", "error");
+      return;
+    }
     const targetKey = keyOf(m);
     const list = visible.value;
     const idx = list.findIndex((row) => keyOf(row) === targetKey);
     const nextRow = list[idx + 1] ?? list[idx - 1] ?? null;
-    await api.delete(m.source, m.id, m.tempAddress);
+    const { owner, epoch } = sourceIdentity(m.source, guard);
+    await api.delete(m.source, m.id, m.tempAddress, owner, epoch);
+    if (!isSourceGuardValid(guard, m.source)) return;
     searchSeed = searchSeed.filter((row) => keyOf(row) !== targetKey);
     s.mails = s.mails.filter((row) => keyOf(row) !== targetKey);
     s.inboxPool = s.inboxPool.filter((row) => keyOf(row) !== targetKey);
@@ -1677,18 +2197,32 @@ async function runChunked<T>(
   items: T[],
   concurrency: number,
   worker: (item: T) => Promise<void>,
+  shouldContinue?: (item: T) => boolean,
 ) {
   let ok = 0;
+  let aborted = false;
   const failedItems: { item: T; reason: string }[] = [];
   for (let i = 0; i < items.length; i += concurrency) {
-    const chunk = items.slice(i, i + concurrency);
+    const rawChunk = items.slice(i, i + concurrency);
+    const chunk = shouldContinue
+      ? rawChunk.filter((item) => {
+          const valid = shouldContinue(item);
+          if (!valid) aborted = true;
+          return valid;
+        })
+      : rawChunk;
+    if (!chunk.length) {
+      if (aborted) break;
+      continue;
+    }
     const results = await Promise.allSettled(chunk.map(worker));
     results.forEach((r, idx) => {
       if (r.status === "fulfilled") ok++;
       else failedItems.push({ item: chunk[idx], reason: String(r.reason) });
     });
+    if (aborted) break;
   }
-  return { ok, failed: failedItems.length, failedItems };
+  return { ok, failed: failedItems.length, aborted, failedItems };
 }
 
 export async function batchMarkRead(targets?: UnifiedMail[]) {
@@ -1698,15 +2232,31 @@ export async function batchMarkRead(targets?: UnifiedMail[]) {
     notify("所选邮件均已读");
     return;
   }
+  const guard = captureSourceGuard();
   s.batchBusy = true;
   try {
-    const { ok, failed } = await runChunked(unread, 5, async (m) => {
-      await api.read(m.source, m.id, m.tempAddress);
-      m.unread = false;
-      if (m.source === "temp") localRead.add(keyOf(m));
-    });
-    if (failed === 0) notify(`已将 ${ok} 封邮件标为已读`);
-    else notify(`已标已读 ${ok} 封，${failed} 封失败`, "error");
+    const { ok, failed, aborted } = await runChunked(
+      unread,
+      5,
+      async (m) => {
+        if (!isSourceGuardValid(guard, m.source)) {
+          throw new Error("连接已变更");
+        }
+        const { owner, epoch } = sourceIdentity(m.source, guard);
+        await api.read(m.source, m.id, m.tempAddress, owner, epoch);
+        if (isSourceGuardValid(guard, m.source)) {
+          setMailReadLocally(keyOf(m), m.source);
+        }
+      },
+      (m) => isSourceGuardValid(guard, m.source),
+    );
+    if (aborted) {
+      notify("邮局连接已变更，已中止剩余批量已读操作", "error");
+    } else if (failed === 0) {
+      notify(`已将 ${ok} 封邮件标为已读`);
+    } else {
+      notify(`已标已读 ${ok} 封，${failed} 封失败`, "error");
+    }
     if (!targets) exitBatchMode();
   } finally {
     s.batchBusy = false;
@@ -1720,35 +2270,59 @@ export function markAllVisibleRead() {
 }
 
 export function batchDelete() {
-  const targets = checkedMails.value;
+  const targets = [...checkedMails.value];
   if (!targets.length || s.batchBusy) return;
+  const guard = captureSourceGuard();
   ask(
     `确认批量删除选中的 ${targets.length} 封邮件？此操作不可撤销。`,
     async () => {
       s.batchBusy = true;
       const removed = new Set<string>();
+      const validRemoved = new Set<string>();
       try {
-        const { ok, failed } = await runChunked(targets, 5, async (m) => {
-          await api.delete(m.source, m.id, m.tempAddress);
-          removed.add(keyOf(m));
-        });
-        if (removed.size) {
-          searchSeed = searchSeed.filter((r) => !removed.has(keyOf(r)));
-          s.mails = s.mails.filter((r) => !removed.has(keyOf(r)));
-          s.inboxPool = s.inboxPool.filter((r) => !removed.has(keyOf(r)));
-          s.sentPool = s.sentPool.filter((r) => !removed.has(keyOf(r)));
-          s.starredPool = s.starredPool.filter((r) => !removed.has(keyOf(r)));
+        const { ok, failed, aborted } = await runChunked(
+          targets,
+          5,
+          async (m) => {
+            if (!isSourceGuardValid(guard, m.source)) {
+              throw new Error("连接已变更");
+            }
+            const { owner, epoch } = sourceIdentity(m.source, guard);
+            await api.delete(m.source, m.id, m.tempAddress, owner, epoch);
+            removed.add(keyOf(m));
+            if (isSourceGuardValid(guard, m.source)) {
+              validRemoved.add(keyOf(m));
+            }
+          },
+          (m) => isSourceGuardValid(guard, m.source),
+        );
+        if (validRemoved.size) {
+          searchSeed = searchSeed.filter((r) => !validRemoved.has(keyOf(r)));
+          s.mails = s.mails.filter((r) => !validRemoved.has(keyOf(r)));
+          s.inboxPool = s.inboxPool.filter((r) => !validRemoved.has(keyOf(r)));
+          s.sentPool = s.sentPool.filter((r) => !validRemoved.has(keyOf(r)));
+          s.starredPool = s.starredPool.filter(
+            (r) => !validRemoved.has(keyOf(r)),
+          );
           if (
-            removed.has(s.selected) ||
-            (s.activeMail && removed.has(keyOf(s.activeMail)))
+            validRemoved.has(s.selected) ||
+            (s.activeMail && validRemoved.has(keyOf(s.activeMail)))
           ) {
             selectMail(visible.value[0] ?? null);
           }
         }
         exitBatchMode();
-        if (failed === 0) notify(`已删除 ${ok} 封邮件`);
-        else notify(`已删除 ${ok} 封，${failed} 封失败`, "error");
-        void refresh();
+        if (aborted) {
+          notify(
+            `邮局连接已变更，已中止剩余批量删除（此前已删 ${ok} 封）`,
+            "error",
+          );
+        } else if (failed === 0) {
+          notify(`已删除 ${ok} 封邮件`);
+        } else {
+          notify(`已删除 ${ok} 封，${failed} 封失败`, "error");
+        }
+        if (!aborted && removed.size) void refresh();
       } finally {
         s.batchBusy = false;
       }
@@ -1759,22 +2333,37 @@ export function batchDelete() {
 export function destroyAllTempMailboxes() {
   const boxes = [...(s.cfg.tempMail?.mailboxes ?? [])];
   if (!boxes.length || s.busy) return;
+  const guard = captureSourceGuard();
   ask(
     `销毁全部 ${boxes.length} 个本地临时邮箱？仅服务端返回明确销毁确认的地址会移除本地凭证。`,
     async () => {
       s.busy = true;
+      const destroyedAddrs: string[] = [];
       try {
-        const { ok, failed, failedItems } = await runChunked(
+        const { ok, failed, aborted, failedItems } = await runChunked(
           boxes,
           4,
           async (b) => {
-            await api.destroy(b.address, false);
+            if (!isSourceGuardValid(guard, "temp")) {
+              throw new Error("连接已变更");
+            }
+            const { owner, epoch } = sourceIdentity("temp", guard);
+            await api.destroy(b.address, false, owner, epoch);
+            destroyedAddrs.push(b.address);
           },
+          () => isSourceGuardValid(guard, "temp"),
         );
-        s.address = "";
-        await loadConfig();
-        await refresh(false, "temp");
-        if (failed === 0) {
+        if (isSourceGuardValid(guard, "temp")) {
+          for (const addr of destroyedAddrs) {
+            purgeTempAddressState(addr);
+          }
+          s.address = "";
+          await loadConfig();
+          await refresh(false, "temp");
+        }
+        if (aborted) {
+          notify("临时邮局连接已变更，已中止剩余销毁操作", "error");
+        } else if (failed === 0) {
           notify(`已销毁全部 ${ok} 个临时邮箱`);
         } else {
           const names = failedItems

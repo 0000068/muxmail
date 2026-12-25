@@ -1,12 +1,14 @@
 {
   "name": "muxmail",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",
+    "test": "node --test --test-timeout=15000 tests/*.test.mjs",
+    "check:ipc": "node scripts/review-rust.mjs",
     "build": "vite build",
     "tauri": "tauri"
   },

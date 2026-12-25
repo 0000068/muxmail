@@ -1,4 +1,4 @@
-use super::{items, string, timestamp, Attachment, Source, UnifiedMail};
+use super::{items, string, timestamp, Attachment, MailDirection, Source, UnifiedMail};
 use crate::{
     config::{BoxInfo, Capabilities, Mailbox, SecretField, Temp},
     http::{self, Auth, Http},
@@ -245,6 +245,7 @@ pub async fn page(http: &Http, url: &str, password: &str, b: &Mailbox) -> Result
                 .collect(),
             send_status: None,
             send_error: String::new(),
+            direction: MailDirection::Incoming,
         });
     }
     Ok(BoxPage::Mails(mails))

@@ -77,6 +77,26 @@ function visit(node) {
 visit(program.getSourceFile("src/api/ipc.ts"));
 assert.deepEqual(calls.sort(), names);
 
+// Verify all package, lockfile, Tauri, Rust, and frontend version declarations stay in lockstep.
+const pkg = JSON.parse(read("package.json"));
+const lock = JSON.parse(read("package-lock.json"));
+const tauriConf = JSON.parse(read("src-tauri/tauri.conf.json"));
+const cargoToml = read("src-tauri/Cargo.toml");
+const cargoVersion = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+const appStore = read("src/stores/app.ts");
+const appVersion = appStore.match(/export const APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
+const expectedVersion = pkg.version;
+assert.ok(expectedVersion, "package.json missing version");
+assert.equal(lock.version, expectedVersion, "package-lock.json root version mismatch");
+assert.equal(
+  lock.packages?.[""]?.version,
+  expectedVersion,
+  "package-lock.json root package version mismatch",
+);
+assert.equal(cargoVersion, expectedVersion, "src-tauri/Cargo.toml version mismatch");
+assert.equal(tauriConf.version, expectedVersion, "src-tauri/tauri.conf.json version mismatch");
+assert.equal(appVersion, expectedVersion, "src/stores/app.ts APP_VERSION mismatch");
+
 const files = [
   "src-tauri/Cargo.toml",
   "src-tauri/build.rs",
@@ -106,6 +126,9 @@ console.log(
 );
 console.log(
   "Arguments OK  all Rust snake_case / TypeScript camelCase payloads matched",
+);
+console.log(
+  `Versions OK  all 6 declarations aligned at v${expectedVersion}`,
 );
 console.log(
   `Manual review listing: ${files.length} files -> .verification/rust-source.txt`,

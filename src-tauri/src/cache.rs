@@ -267,7 +267,12 @@ impl MailCache {
         Ok(())
     }
 
-    pub fn mark_read(&self, source: Source, id: i64, temp_address: Option<&str>) {
+    pub fn mark_read(
+        &self,
+        source: Source,
+        id: i64,
+        temp_address: Option<&str>,
+    ) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed = false;
         for m in &mut guard.mails {
@@ -279,19 +284,26 @@ impl MailCache {
             }
         }
         if changed {
-            let _ = self.commit_locked(&mut guard);
+            self.commit_locked(&mut guard)?;
         }
+        Ok(())
     }
 
-    pub fn remove_mail(&self, source: Source, id: i64, temp_address: Option<&str>) {
+    pub fn remove_mail(
+        &self,
+        source: Source,
+        id: i64,
+        temp_address: Option<&str>,
+    ) -> Result<(), String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let before = guard.mails.len();
         guard.mails.retain(|m| {
             !(m.source == source && m.id == id && m.temp_address.as_deref() == temp_address)
         });
         if guard.mails.len() != before {
-            let _ = self.commit_locked(&mut guard);
+            self.commit_locked(&mut guard)?;
         }
+        Ok(())
     }
 
     pub fn prune_source(&self, source: Source) -> Result<(), String> {
@@ -331,5 +343,101 @@ impl MailCache {
             ..Default::default()
         };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MailCache;
+    use crate::adapters::{MailDirection, Source, UnifiedMail};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "muxmail-cache-test-{name}-{}-{id}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn sample_mail(source: Source, id: i64, temp_address: Option<&str>, unread: bool) -> UnifiedMail {
+        UnifiedMail {
+            source,
+            id,
+            account_id: if source == Source::Cloud { Some(1) } else { None },
+            temp_address: temp_address.map(str::to_owned),
+            sender: "Sender".into(),
+            sender_address: "sender@example.com".into(),
+            recipient: temp_address.unwrap_or("owner@example.com").into(),
+            subject: format!("Mail {id}"),
+            text: "Hello".into(),
+            html: String::new(),
+            unread,
+            code: String::new(),
+            auth_link: String::new(),
+            timestamp_ms: 1_700_000_000_000 + id * 1000,
+            date: "2026-12-02T00:00:00Z".into(),
+            attachments: Vec::new(),
+            send_status: None,
+            send_error: String::new(),
+            direction: MailDirection::Incoming,
+        }
+    }
+
+    #[test]
+    fn isolates_owners_and_prunes_temp_addresses() {
+        let dir = temp_dir("isolation");
+        let cache = MailCache::open(dir.clone());
+        let cloud_mail = sample_mail(Source::Cloud, 1, None, true);
+        let temp_a = sample_mail(Source::Temp, 2, Some("a@temp.test"), true);
+        let temp_b = sample_mail(Source::Temp, 3, Some("b@temp.test"), false);
+
+        cache
+            .replace_primary(
+                &[cloud_mail, temp_a, temp_b],
+                &[],
+                false,
+                false,
+                Some("https://c.test|a@c.test"),
+                Some("https://t.test"),
+                true,
+            )
+            .unwrap();
+
+        let stats = cache.snapshot_for(
+            Some("https://c.test|a@c.test"),
+            Some("https://t.test"),
+            true,
+            false,
+        );
+        assert_eq!(stats.mail_count, 3);
+        assert!(stats.mails.is_empty());
+
+        let other_owner = cache.snapshot_for(
+            Some("https://c.test|other@c.test"),
+            Some("https://t.test"),
+            false,
+            true,
+        );
+        assert_eq!(other_owner.mail_count, 0);
+
+        cache.mark_read(Source::Cloud, 1, None).unwrap();
+        cache.prune_temp_address("a@temp.test").unwrap();
+
+        let snap = cache.snapshot_for(
+            Some("https://c.test|a@c.test"),
+            Some("https://t.test"),
+            true,
+            true,
+        );
+        assert_eq!(snap.mails.len(), 2);
+        assert!(snap.mails.iter().all(|m| m.temp_address.as_deref() != Some("a@temp.test")));
+        assert!(!snap.mails.iter().find(|m| m.id == 1).unwrap().unread);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

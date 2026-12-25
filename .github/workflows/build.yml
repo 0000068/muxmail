@@ -3,6 +3,8 @@ name: Build MuxMail for Windows
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,10 +25,15 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
-      - name: Validate configuration and icons
+      - name: Validate configuration, icons, IPC manifest, and versions
         shell: pwsh
-        run: ./scripts/check-assets.ps1
+        run: |
+          ./scripts/check-assets.ps1
+          node scripts/review-rust.mjs
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build --bundles nsis,msi
         shell: bash
       - name: Collect both installers

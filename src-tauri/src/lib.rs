@@ -49,6 +49,8 @@ pub fn apply_global_shortcut(
 
 pub fn run() {
     // rustls 0.23 requires an installed process-level CryptoProvider for tokio-tungstenite.
+    // Keep `ring` to avoid native CMake/NASM build toolchain requirements from `aws-lc-rs` on Windows.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     tauri::Builder::default()

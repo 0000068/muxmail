@@ -312,44 +312,109 @@ pub async fn fetch_unified_inbox(
         .find(|e| e.source == Source::Temp)
         .map(|e| e.message.clone());
 
-    // Atomically verify connection epochs under Store's lock before committing cache or sync status,
-    // preventing an in-flight response from contaminating a newly switched account's cache or
-    // resurrecting a temp mailbox that was deleted while the fetch was in flight.
-    let (dnd, still_current, cache_warning, cloud_connected, temp_connected) =
-        store.with_lock(|cur| {
-            let cloud_same = cur.cloud_epoch == fetched.cloud_epoch;
-            let temp_same = cur.temp_epoch == fetched.temp_epoch;
-            if !cloud_same || !temp_same {
-                return (cur.prefs.dnd, false, None, false, false);
+    // Atomically verify connection epochs under Store's lock before committing cache,
+    // notifier state, or sync readiness, preventing an in-flight response from contaminating
+    // a newly switched/disconnected account's cache, tray unread badge, or readiness map.
+    let (dnd, still_current, cache_warning, tooltip_unread) = store.with_lock(|cur| {
+        let cloud_same = cur.cloud_epoch == fetched.cloud_epoch;
+        let temp_same = cur.temp_epoch == fetched.temp_epoch;
+        if !cloud_same || !temp_same {
+            return (cur.prefs.dnd, false, None, None);
+        }
+        inbox::filter_live_temp_mails(&mut out.mails, cur, &fetched.polled_temp_jwts);
+        let mut warn = None;
+        if is_primary_inbox {
+            let keep_existing_cloud = !fetched.cloud_fetched || cloud_err.is_some();
+            let keep_existing_temp = !fetched.temp_fetched || temp_err.is_some();
+            if let Err(err) = cache.replace_primary(
+                &out.mails,
+                &out.cloud_accounts,
+                keep_existing_cloud,
+                keep_existing_temp,
+                fetched.cloud_owner.as_deref(),
+                fetched.temp_owner.as_deref(),
+                !cur.prefs.temp_session_only_cache,
+            ) {
+                warn = Some(err);
             }
-            inbox::filter_live_temp_mails(&mut out.mails, cur, &fetched.polled_temp_jwts);
-            let mut warn = None;
-            if is_primary_inbox {
-                let keep_existing_cloud = !fetched.cloud_fetched || cloud_err.is_some();
-                let keep_existing_temp = !fetched.temp_fetched || temp_err.is_some();
-                if let Err(err) = cache.replace_primary(
-                    &out.mails,
-                    &out.cloud_accounts,
-                    keep_existing_cloud,
-                    keep_existing_temp,
-                    fetched.cloud_owner.as_deref(),
-                    fetched.temp_owner.as_deref(),
-                    !cur.prefs.temp_session_only_cache,
-                ) {
-                    warn = Some(err);
+        }
+
+        let mut unread_update: Option<usize> = None;
+        if fetched.cloud_fetched {
+            if let Some(n) = notifier.seed_source_state(
+                Source::Cloud,
+                &out.mails,
+                is_primary_inbox && cloud_err.is_none(),
+            ) {
+                unread_update = Some(n);
+            }
+            if is_primary_inbox && cloud_err.is_none() {
+                let primary_acc = out
+                    .cloud_accounts
+                    .first()
+                    .map(|a| a.account_id)
+                    .unwrap_or(0);
+                let max_id = out
+                    .mails
+                    .iter()
+                    .filter(|m| m.source == Source::Cloud)
+                    .map(|m| m.id)
+                    .max()
+                    .unwrap_or(0);
+                sync.record_cloud_seed(fetched.cloud_epoch, primary_acc, max_id);
+            }
+        } else if cur.cloud_mail.is_none() {
+            unread_update = Some(notifier.clear_source_state(Source::Cloud));
+        }
+
+        if fetched.temp_fetched {
+            if let Some(n) = notifier.seed_source_state(
+                Source::Temp,
+                &out.mails,
+                is_primary_inbox && temp_err.is_none(),
+            ) {
+                unread_update = Some(n);
+            }
+            let has_site_temp_err = out
+                .errors
+                .iter()
+                .any(|e| e.source == Source::Temp && e.address.is_none());
+            if !has_site_temp_err {
+                let ok_temp_addrs: Vec<String> = fetched
+                    .polled_temp_jwts
+                    .keys()
+                    .filter(|addr| {
+                        temp_address
+                            .as_deref()
+                            .is_none_or(|only| only == addr.as_str())
+                            && out
+                                .temp_mailboxes
+                                .iter()
+                                .any(|b| &b.address == *addr && !b.invalid)
+                            && !out.errors.iter().any(|e| {
+                                e.source == Source::Temp
+                                    && e.address.as_deref() == Some(addr.as_str())
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                if !ok_temp_addrs.is_empty() {
+                    sync.mark_temp_addresses_ready(fetched.temp_epoch, ok_temp_addrs);
                 }
             }
-            (
-                cur.prefs.dnd,
-                true,
-                warn,
-                cur.cloud_mail.is_some(),
-                cur.temp_mail.is_some(),
-            )
-        });
+        } else if cur.temp_mail.is_none() {
+            unread_update = Some(notifier.clear_source_state(Source::Temp));
+        }
+
+        (cur.prefs.dnd, true, warn, unread_update)
+    });
 
     if !still_current {
         return Err(CHANGED.into());
+    }
+
+    if let Some(unread) = tooltip_unread {
+        tray::update_tooltip(&app, unread);
     }
 
     if let Some(ref err) = cache_warning {
@@ -378,63 +443,6 @@ pub async fn fetch_unified_inbox(
         },
     );
 
-    if fetched.cloud_fetched {
-        notifier.seed_source(
-            &app,
-            Source::Cloud,
-            &out.mails,
-            is_primary_inbox && cloud_err.is_none(),
-        );
-        if is_primary_inbox && cloud_err.is_none() {
-            let primary_acc = out
-                .cloud_accounts
-                .first()
-                .map(|a| a.account_id)
-                .unwrap_or(0);
-            let max_id = out
-                .mails
-                .iter()
-                .filter(|m| m.source == Source::Cloud)
-                .map(|m| m.id)
-                .max()
-                .unwrap_or(0);
-            sync.record_cloud_seed(fetched.cloud_epoch, primary_acc, max_id);
-        }
-    } else if !cloud_connected {
-        notifier.clear_source(&app, Source::Cloud);
-    }
-    if fetched.temp_fetched {
-        notifier.seed_source(
-            &app,
-            Source::Temp,
-            &out.mails,
-            is_primary_inbox && temp_err.is_none(),
-        );
-        let has_site_temp_err = out
-            .errors
-            .iter()
-            .any(|e| e.source == Source::Temp && e.address.is_none());
-        if !has_site_temp_err {
-            let ok_temp_addrs: Vec<String> = fetched
-                .polled_temp_jwts
-                .keys()
-                .filter(|addr| {
-                    out.temp_mailboxes
-                        .iter()
-                        .any(|b| &b.address == *addr && !b.invalid)
-                        && !out.errors.iter().any(|e| {
-                            e.source == Source::Temp && e.address.as_deref() == Some(addr.as_str())
-                        })
-                })
-                .cloned()
-                .collect();
-            if !ok_temp_addrs.is_empty() {
-                sync.mark_temp_addresses_ready(fetched.temp_epoch, ok_temp_addrs);
-            }
-        }
-    } else if !temp_connected {
-        notifier.clear_source(&app, Source::Temp);
-    }
     Ok(out)
 }
 

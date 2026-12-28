@@ -1003,14 +1003,11 @@ async fn temp_loop(app: AppHandle) {
             let (mut mails, invalid, errors) =
                 inbox::temp_pages_for(&http, &temp, |addr| unseeded.contains(addr)).await;
             mark_temp_invalid(&store, cfg.temp_epoch, &invalid);
-            let still_current = store.with_lock(|cur| {
+            let seeded_ok = store.with_lock(|cur| {
                 if cur.temp_epoch != cfg.temp_epoch {
-                    return false;
+                    return None;
                 }
                 inbox::filter_live_temp_mails(&mut mails, cur, &polled_jwts);
-                true
-            });
-            if still_current {
                 let has_site_err = errors.iter().any(|e| e.address.is_none());
                 if !has_site_err {
                     let ok_addrs: Vec<String> = unseeded
@@ -1025,37 +1022,52 @@ async fn temp_loop(app: AppHandle) {
                         .collect();
                     sync.mark_temp_addresses_ready(cfg.temp_epoch, ok_addrs);
                 }
-                if errors.is_empty() {
-                    sync.set_temp_status(&app, "polling", dnd, true, None);
-                } else {
-                    let first = errors[0].message.clone();
-                    if let Some(secs) = parse_rate_limit_secs(&first) {
-                        next_backoff_secs = secs;
-                    }
-                    sync.set_temp_status(&app, "polling", dnd, !mails.is_empty(), Some(first));
+                let _ = notifier.seed_source_state(Source::Temp, &mails, false);
+                let any_ready = cur.temp_mail.as_ref().is_some_and(|t| {
+                    t.mailboxes.iter().any(|b| {
+                        !b.info.invalid
+                            && sync.is_temp_address_ready(cur.temp_epoch, &b.info.address)
+                    })
+                });
+                Some((cur.prefs.dnd, any_ready))
+            });
+            let Some((cur_dnd, any_ready)) = seeded_ok else {
+                continue;
+            };
+            if errors.is_empty() {
+                sync.set_temp_status(&app, "polling", cur_dnd, true, None);
+            } else {
+                let first = errors[0].message.clone();
+                if let Some(secs) = parse_rate_limit_secs(&first) {
+                    next_backoff_secs = secs;
                 }
-                notifier.seed_source(&app, Source::Temp, &mails, false);
+                sync.set_temp_status(&app, "polling", cur_dnd, !mails.is_empty(), Some(first));
             }
-            if !errors.is_empty() {
-                let wait_secs = if next_backoff_secs > 0 {
-                    let w = next_backoff_secs;
-                    next_backoff_secs = 0;
-                    w
-                } else if let Some(gate) = http.remaining_backoff_secs(RateSlot::Temp) {
-                    gate
-                } else {
-                    poll_secs as u64
-                };
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
-                    res = rx.changed() => {
-                        if res.is_err() {
-                            break;
+            // Only wait-and-retry early when NO ready mailboxes exist yet; if other mailboxes
+            // are already ready, fall through to the normal polling cadence so a failing
+            // unseeded address can never starve healthy ready mailboxes.
+            if !any_ready {
+                if !errors.is_empty() {
+                    let wait_secs = if next_backoff_secs > 0 {
+                        let w = next_backoff_secs;
+                        next_backoff_secs = 0;
+                        w
+                    } else if let Some(gate) = http.remaining_backoff_secs(RateSlot::Temp) {
+                        gate
+                    } else {
+                        poll_secs as u64
+                    };
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+                        res = rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
                         }
                     }
                 }
+                continue;
             }
-            continue;
         }
 
         let wait_secs = if next_backoff_secs > 0 {

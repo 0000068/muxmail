@@ -74,15 +74,7 @@ impl Notifier {
     }
 
     pub fn clear_source(&self, app: &AppHandle, source: Source) {
-        self.seen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|k| k.0 != source);
-        let unread = {
-            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
-            set.retain(|k| k.0 != source);
-            set.len()
-        };
+        let unread = self.clear_source_state(source);
         tray::update_tooltip(app, unread);
     }
 
@@ -115,16 +107,15 @@ impl Notifier {
         tray::update_tooltip(app, unread);
     }
 
-    /// Register existing mails for a specific source without firing OS notifications.
-    /// When `replace_unread` is true, refreshes that source's unread baseline independently so
-    /// split Cloud/Temp parallel fetches keep the tray tooltip accurate.
-    pub fn seed_source(
+    /// Lock-safe state half of `seed_source`: registers existing mails and optionally refreshes
+    /// `unread_keys` without invoking OS tray APIs, returning the updated unread count when
+    /// the tray tooltip should be refreshed outside `Store`'s mutex.
+    pub fn seed_source_state(
         &self,
-        app: &AppHandle,
         source: Source,
         mails: &[UnifiedMail],
         replace_unread: bool,
-    ) {
+    ) -> Option<usize> {
         {
             let mut ring = self.seen.lock().unwrap_or_else(|e| e.into_inner());
             for m in mails.iter().filter(|m| m.source == source) {
@@ -132,16 +123,25 @@ impl Notifier {
             }
         }
         if replace_unread {
-            let unread = {
-                let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
-                set.retain(|k| k.0 != source);
-                for m in mails.iter().filter(|m| m.source == source && m.unread) {
-                    set.insert(mail_key(m));
-                }
-                set.len()
-            };
-            tray::update_tooltip(app, unread);
+            let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+            set.retain(|k| k.0 != source);
+            for m in mails.iter().filter(|m| m.source == source && m.unread) {
+                set.insert(mail_key(m));
+            }
+            Some(set.len())
+        } else {
+            None
         }
+    }
+
+    pub fn clear_source_state(&self, source: Source) -> usize {
+        self.seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|k| k.0 != source);
+        let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
+        set.retain(|k| k.0 != source);
+        set.len()
     }
 
     /// Register existing mails without firing OS notifications (startup seed).

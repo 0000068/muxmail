@@ -418,6 +418,7 @@ mod tests {
 
     #[test]
     fn parses_retry_after_and_tracks_rate_slot_backoff() {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         assert_eq!(parse_retry_after_header("2"), Some(5));
         assert_eq!(parse_retry_after_header("45"), Some(45));

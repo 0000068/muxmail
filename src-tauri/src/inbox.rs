@@ -336,18 +336,20 @@ mod tests {
 
     #[test]
     fn filters_out_deleted_or_rotated_temp_mailboxes() {
-        let mut before = AppConfig::default();
-        before.temp_mail = Some(Temp {
-            url: "https://temp.example.org".into(),
-            label: "Temp".into(),
-            site_password_field: SecretField::from_plain(String::new()),
-            caps: Default::default(),
-            mailboxes: vec![
-                mailbox("keep@temp.test", "jwt-1", false),
-                mailbox("deleted@temp.test", "jwt-2", false),
-                mailbox("rotated@temp.test", "jwt-old", false),
-            ],
-        });
+        let before = AppConfig {
+            temp_mail: Some(Temp {
+                url: "https://temp.example.org".into(),
+                label: "Temp".into(),
+                site_password_field: SecretField::from_plain(String::new()),
+                caps: Default::default(),
+                mailboxes: vec![
+                    mailbox("keep@temp.test", "jwt-1", false),
+                    mailbox("deleted@temp.test", "jwt-2", false),
+                    mailbox("rotated@temp.test", "jwt-old", false),
+                ],
+            }),
+            ..Default::default()
+        };
         let polled = snapshot_temp_jwts(&before);
 
         let mut after = before.clone();

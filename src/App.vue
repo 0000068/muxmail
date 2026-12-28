@@ -5,10 +5,13 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api/ipc";
 import {
   action,
+  ask,
   batchDelete,
   checkedMails,
+  clearLocalStarredAndUiPrefs,
   confirmAction,
   confirmSecondaryAction,
+  connectionChanged,
   dismissOpenMenus,
   exitBatchMode,
   filter,
@@ -58,6 +61,18 @@ function applyTheme() {
     s.cfg.theme === "system" ? (system.matches ? "dark" : "light") : s.cfg.theme;
   s.resolvedTheme = resolved;
   document.documentElement.dataset.theme = resolved;
+}
+
+function resetCorruptConfig() {
+  ask(
+    "重置损坏的本地配置文件并清空本地缓存？若需保留原配置内容，请先手动备份后再继续。",
+    async () => {
+      await api.clear();
+      clearLocalStarredAndUiPrefs();
+      await connectionChanged();
+    },
+    { confirmLabel: "重置本地配置" },
+  );
 }
 
 watch(() => s.cfg.theme, applyTheme, { immediate: true });
@@ -248,6 +263,7 @@ onBeforeUnmount(() => {
   <TitleBar />
   <div v-if="s.startupError" class="err-banner" style="margin: 10px">
     <span>无法打开本地配置：{{ s.startupError }}</span>
+    <button type="button" @click="resetCorruptConfig">重置配置</button>
   </div>
   <div
     v-if="!s.onboarding && (s.cfg.cloudDecryptError || s.cfg.tempDecryptError)"

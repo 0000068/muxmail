@@ -1205,10 +1205,13 @@ describe("MuxMail stability & isolation regressions", () => {
     const origCfg = api.config;
     api.config = async () => ({
       ...(await origCfg()),
-      startupError: "本地配置文件无法读取（broken json）",
+      startupError: "读取失败（broken json）",
     });
     await app.loadConfig();
     assert.ok(s.startupError.includes("broken json"));
+
+    const appVueSrc = fs.readFileSync(path.join(repoRoot, "src/App.vue"), "utf8");
+    assert.ok(appVueSrc.includes("resetCorruptConfig"), "startupError banner must expose explicit reset recovery");
 
     api.config = origCfg;
     await app.loadConfig();

@@ -173,7 +173,7 @@ impl SecretField {
         }
     }
 
-    fn to_disk_and_cache(&mut self) -> io::Result<DiskSecret> {
+    fn encode_for_disk(&mut self) -> io::Result<DiskSecret> {
         // Preserve untouched encrypted blob when decrypt failed OR when secret is unchanged.
         if let Some(cipher) = &self.disk_cipher {
             return Ok(DiskSecret::Envelope {
@@ -273,7 +273,6 @@ impl Temp {
 
 #[derive(Clone)]
 pub struct AppConfig {
-    pub schema_version: u32,
     pub cloud_mail: Option<Cloud>,
     pub temp_mail: Option<Temp>,
     pub prefs: Preferences,
@@ -336,7 +335,6 @@ impl AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            schema_version: 2,
             cloud_mail: None,
             temp_mail: None,
             prefs: Preferences::default(),
@@ -427,7 +425,6 @@ impl DiskConfig {
         prefs.temp_poll_seconds = normalize_poll_seconds(prefs.temp_poll_seconds);
         (
             AppConfig {
-                schema_version: 2,
                 cloud_mail,
                 temp_mail,
                 prefs,
@@ -442,18 +439,18 @@ impl DiskConfig {
         let cloud_mail = match &mut cfg.cloud_mail {
             Some(c) => Some(DiskCloud {
                 info: c.info.clone(),
-                token: c.token_field.to_disk_and_cache()?,
+                token: c.token_field.encode_for_disk()?,
             }),
             None => None,
         };
         let temp_mail = match &mut cfg.temp_mail {
             Some(t) => {
-                let site_password = t.site_password_field.to_disk_and_cache()?;
+                let site_password = t.site_password_field.encode_for_disk()?;
                 let mut mailboxes = Vec::with_capacity(t.mailboxes.len());
                 for b in &mut t.mailboxes {
                     mailboxes.push(DiskMailbox {
                         info: b.info.clone(),
-                        jwt: b.jwt_field.to_disk_and_cache()?,
+                        jwt: b.jwt_field.encode_for_disk()?,
                     });
                 }
                 Some(DiskTemp {
@@ -579,7 +576,7 @@ impl Store {
                 path,
                 config: Mutex::new(AppConfig::default()),
                 startup_error: Mutex::new(Some(format!(
-                    "本地配置文件无法读取（{err}），已进入只读保护模式且未覆盖原文件，请修复配置或清空本地数据"
+                    "读取失败（{err}），已进入只读保护模式且未覆盖原文件，请手动修复配置或点击重置"
                 ))),
             },
         }

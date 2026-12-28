@@ -40,6 +40,15 @@ const themes: [Theme, string, IconName][] = [
 
 const editing = ref<Source | "">("");
 
+const settingsNav = ref<HTMLElement>();
+
+function moveTab(step: number) {
+  const next = (activeNavIdx.value + step + navItems.length) % navItems.length;
+  s.settingsTab = navItems[next][0];
+  const tabs = settingsNav.value?.querySelectorAll<HTMLButtonElement>(".settings-nav-btn");
+  tabs?.[next]?.focus();
+}
+
 const activeNavIdx = computed(() =>
   Math.max(
     0,
@@ -183,8 +192,12 @@ function clear() {
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="设置分类">
           <div
+            ref="settingsNav"
             class="settings-nav-list"
             role="tablist"
+            aria-orientation="vertical"
+            @keydown.up.prevent="moveTab(-1)"
+            @keydown.down.prevent="moveTab(1)"
             :style="{ '--nav-idx': activeNavIdx }"
           >
             <span class="settings-nav-indicator" aria-hidden="true" />
@@ -193,12 +206,15 @@ function clear() {
               :key="key"
               type="button"
               role="tab"
+              :tabindex="s.settingsTab === key ? 0 : -1"
               class="settings-nav-btn"
               :class="{ active: s.settingsTab === key }"
               :aria-selected="s.settingsTab === key"
               @click="s.settingsTab = key"
             >
-              <Icon :name="icon" :size="15" />
+              <span class="settings-symbol" :class="key">
+                <Icon :name="icon" :size="15" />
+              </span>
               <span>{{ label }}</span>
               <i
                 v-if="key === 'about' && s.updateInfo?.hasUpdate"
@@ -213,7 +229,7 @@ function clear() {
           </div>
         </nav>
 
-        <div class="settings-body scroll">
+        <div :key="s.settingsTab" class="settings-body scroll">
           <!-- Tab 1: Connections -->
           <div
             v-if="s.settingsTab === 'connections'"
@@ -614,7 +630,7 @@ function clear() {
                     <p
                       v-if="s.updateError"
                       class="error"
-                      style="font-size: 12.5px"
+                      style="font-size: var(--text-control)"
                     >
                       {{ s.updateError }}
                     </p>
@@ -719,7 +735,7 @@ function clear() {
                       class="row spread"
                       style="width: 100%"
                     >
-                      <span class="row" style="gap: 7px; font-size: 12.5px">
+                      <span class="row" style="gap: 7px; font-size: var(--text-control)">
                         <Icon name="check-circle" :size="15" class="good" />
                         <span>
                           当前 v{{ s.updateInfo.currentVersion }} 已是最新版本

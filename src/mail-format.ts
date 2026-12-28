@@ -28,18 +28,6 @@ export function listPartyName(m: UnifiedMail, isSentView: boolean): string {
   return rec;
 }
 
-export function listPartyAvatarKey(m: UnifiedMail, isSentView: boolean): string {
-  const name = listPartyName(m, isSentView);
-  if (!isSentView) return name;
-  const first = name.split(/[,;]+/)[0]?.trim() || name;
-  const at = first.indexOf("@");
-  return at > 0 ? first.slice(0, at) : first;
-}
-
-export function listPartyInitial(m: UnifiedMail, isSentView: boolean): string {
-  return Array.from(listPartyName(m, isSentView))[0]?.toUpperCase() || "?";
-}
-
 export function emailDomain(raw: string): string {
   const m = raw.trim().match(/([a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))/);
   return m ? m[2].toLowerCase() : "";
@@ -74,7 +62,7 @@ export function sourceLabel(m: UnifiedMail, sent: boolean) {
   if (m.source === "temp") return "临时";
   const address = (sent ? m.senderAddress : m.recipient).trim();
   const at = address.indexOf("@");
-  return at > 0 ? address.slice(0, at) + "@" : "主力";
+  return at > 0 ? address.slice(0, at) : "主力";
 }
 
 export function preview(m: UnifiedMail) {
@@ -113,29 +101,18 @@ export function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-// Curated Telegram/Apple-grade jewel gradients (crisp white initial, zero washed-out pastels).
-const AVATAR_GRADIENTS: readonly [string, string][] = [
-  ["#3B82F6", "#2563EB"], // Cobalt
-  ["#6366F1", "#4F46E5"], // Indigo
-  ["#10B981", "#059669"], // Emerald
-  ["#F43F5E", "#E11D48"], // Rose
-  ["#F59E0B", "#D97706"], // Amber
-  ["#8B5CF6", "#7C3AED"], // Violet
-  ["#0EA5E9", "#0284C7"], // Sky
-  ["#EC4899", "#DB2777"], // Berry
+// Keep each sender's hue stable across the document, header and conversation.
+const AVATAR_COLORS = [
+  "#306ed9", "#5a53ce", "#058459", "#cb466b",
+  "#c57118", "#8652cc", "#0782ac", "#b43c90",
 ];
 
 export function avatarStyle(name: string, isTemp: boolean) {
-  if (isTemp) {
-    return {
-      "--av-from": "#14B8A6",
-      "--av-to": "#0D9488",
-    } as Record<string, string>;
-  }
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const [from, to] = AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
-  return { "--av-from": from, "--av-to": to } as Record<string, string>;
+  return {
+    "--avatar-color": isTemp ? "#008577" : AVATAR_COLORS[h % AVATAR_COLORS.length],
+  };
 }
 
 export function safeLink(raw: string, httpsOnly = false) {

@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  avatarStyle,
   codeOf,
   isSendDelayed,
   isSendFailed,
   keyedRows,
   keyOf,
-  listPartyAvatarKey,
-  listPartyInitial,
   listPartyName,
   preview,
   sender,
@@ -293,17 +290,66 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", onWinResize);
 });
 
-function scrollSelectedIntoView() {
-  void nextTick(() => {
-    listRef.value
-      ?.querySelector<HTMLElement>(".mail-row.selected")
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
+function onSearchFocus() {
+  if (winW.value < 980) s.sidebarOpen = false;
 }
 
+function focusRow(row: HTMLElement | null | undefined) {
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
+}
+
+function scrollSelectedIntoView() {
+  void nextTick(() =>
+    focusRow(listRef.value?.querySelector<HTMLElement>(".mail-row.selected")),
+  );
+}
+
+// Moving the batch cursor must not open the message or start its read timer.
+function moveBatchFocus(delta: 1 | -1) {
+  const rows = listRef.value?.querySelectorAll<HTMLElement>(".mail-row");
+  if (!rows?.length) return;
+  const current = Array.from(rows).findIndex((row) => row.contains(document.activeElement));
+  const start = delta === 1 ? 0 : rows.length - 1;
+  const index = current < 0 ? start : Math.max(0, Math.min(rows.length - 1, current + delta));
+  focusRow(rows[index]);
+}
+
+function onSearchKeydown(e: KeyboardEvent) {
+  if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (e.key === "Enter") {
+    e.preventDefault();
+    searchHistory();
+    return;
+  }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  if (!visible.value.length) return;
+  e.preventDefault();
+  const down = e.key === "ArrowDown";
+  if (s.batchMode) {
+    moveBatchFocus(down ? 1 : -1);
+    return;
+  }
+  selectMail(visible.value[down ? 0 : visible.value.length - 1]);
+  scrollSelectedIntoView();
+}
+
+watch(
+  () => [s.filter, s.kind, s.account, s.address, s.search, s.unreadOnly, s.sortAsc],
+  () => {
+    if (listRef.value) listRef.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
+
 defineExpose({
-  focusSearch: () => searchBox.value?.focus(),
+  focusSearch: () => {
+    searchBox.value?.focus();
+    searchBox.value?.select();
+  },
   scrollSelectedIntoView,
+  moveBatchFocus,
 });
 
 const listWidth = ref<number>();
@@ -312,7 +358,9 @@ const rawWidth = computed(() => listWidth.value ?? s.cfg.listPaneWidth);
 // retains >= 380px even if the user saved a wide 440px list width on a larger monitor.
 const width = computed(() => {
   const maxForViewport =
-    winW.value < 980 ? Math.max(250, Math.min(340, winW.value - 380)) : 440;
+    winW.value < 980
+      ? Math.max(250, Math.min(340, winW.value - 380))
+      : Math.min(440, winW.value - (s.sidebarOpen ? 214 : 0) - 380);
   return Math.min(rawWidth.value, maxForViewport);
 });
 let start = 0,
@@ -351,7 +399,7 @@ async function finish() {
             {{ scopeTitle }}
           </h2>
           <span v-if="visible.length" class="list-head-count tabular">
-            {{ visible.length }}
+            {{ visible.length }} 封
           </span>
         </div>
         <div class="row" style="gap: 2px; flex: none">
@@ -418,39 +466,71 @@ async function finish() {
         </div>
       </div>
 
-      <div class="search-well">
-        <Icon name="search" :size="14" class="search-icon" />
-        <input
-          ref="searchBox"
-          v-model="s.search"
-          aria-label="搜索邮件"
-          placeholder="搜索邮件、验证码"
-          @keydown.enter="searchHistory"
-        />
-        <button
-          v-if="s.search"
-          type="button"
-          class="icon-btn"
-          style="width: 22px; height: 22px"
-          aria-label="清空搜索"
-          @click="s.search = ''"
+      <Teleport to="#mail-search">
+        <div
+          class="search-well"
+          :style="{ width: width - 29 + 'px' }"
+          @click.self="searchBox?.focus()"
         >
-          <Icon name="close" :size="13" />
-        </button>
-        <button
-          type="button"
-          class="unread-filter-btn"
-          :class="{ active: s.unreadOnly }"
-          :title="s.unreadOnly ? '显示全部邮件 (U)' : '仅查看未读邮件 (U)'"
-          :aria-pressed="s.unreadOnly"
-          @click="s.unreadOnly = !s.unreadOnly"
+          <Icon name="search" :size="16" />
+          <input
+            ref="searchBox"
+            v-model="s.search"
+            aria-label="搜索邮件"
+            aria-keyshortcuts="Control+k"
+            placeholder="搜索邮件、验证码"
+            @focus="onSearchFocus"
+            title="回车搜索历史邮件，↓ 定位首条结果，↑ 定位末条结果"
+            @keydown="onSearchKeydown"
+          />
+          <button
+            v-if="s.search"
+            type="button"
+            class="clear-search"
+            aria-label="清空搜索"
+            @click="
+              s.search = '';
+              searchBox?.focus();
+            "
+          >
+            <Icon name="close" :size="12" />
+          </button>
+          <kbd v-else aria-hidden="true">Ctrl K</kbd>
+        </div>
+      </Teleport>
+
+      <div class="list-filters">
+        <div
+          class="segments sliding"
+          role="group"
+          aria-label="按已读状态筛选"
+          :style="{ '--seg-count': 2, '--seg-idx': s.unreadOnly ? 1 : 0 }"
         >
-          未读
-        </button>
+          <span class="seg-slider" aria-hidden="true" />
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: !s.unreadOnly }"
+            :aria-pressed="!s.unreadOnly"
+            @click="s.unreadOnly = false"
+          >
+            全部
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: s.unreadOnly }"
+            :aria-pressed="s.unreadOnly"
+            title="仅查看未读邮件（U 切换）"
+            @click="s.unreadOnly = true"
+          >
+            未读
+          </button>
+        </div>
         <button
           type="button"
           class="sort-toggle-btn"
-          :class="{ active: s.sortAsc }"
+          :aria-pressed="s.sortAsc"
           :title="
             s.sortAsc
               ? '当前：最早优先（点击切最新优先）'
@@ -459,7 +539,8 @@ async function finish() {
           aria-label="切换排序顺序"
           @click="s.sortAsc = !s.sortAsc"
         >
-          <Icon :name="s.sortAsc ? 'sort-asc' : 'sort-desc'" :size="13" />
+          <span>{{ s.sortAsc ? "最早" : "最新" }}</span>
+          <Icon :name="s.sortAsc ? 'sort-asc' : 'sort-desc'" :size="15" />
         </button>
       </div>
 
@@ -625,7 +706,6 @@ async function finish() {
 
       <template v-if="s.loading && !visible.length">
         <div v-for="n in 4" :key="n" class="skeleton-row" aria-hidden="true">
-          <span class="skeleton-circle shimmer" />
           <span class="skeleton-lines">
             <span class="skeleton-bar shimmer" style="width: 52%" />
             <span class="skeleton-bar shimmer" style="width: 84%" />
@@ -643,6 +723,8 @@ async function finish() {
           v-for="m in visible"
           :key="keyOf(m)"
           role="button"
+          :aria-pressed="s.batchMode ? s.checkedKeys.includes(keyOf(m)) : undefined"
+          :aria-current="!s.batchMode && s.selected === keyOf(m) ? 'true' : undefined"
           tabindex="0"
           class="mail-row"
           :class="{
@@ -676,21 +758,7 @@ async function finish() {
               />
             </span>
           </span>
-          <span
-            v-else
-            class="avatar avatar-list"
-            :style="
-              avatarStyle(
-                listPartyAvatarKey(m, isOutgoingMail(m)),
-                m.source === 'temp',
-              )
-            "
-          >
-            {{ listPartyInitial(m, isOutgoingMail(m)) }}
-            <span v-if="m.source === 'temp'" class="avatar-badge">
-              <Icon name="bolt" :size="9" />
-            </span>
-          </span>
+          <i v-else-if="m.unread" class="unread-dot" aria-label="未读" />
 
           <span class="mail-lines">
             <span class="mail-top">
@@ -700,7 +768,9 @@ async function finish() {
               >
                 {{ listPartyName(m, isOutgoingMail(m)) }}
               </span>
-              <time class="mail-time tabular">{{ timeOf(m) }}</time>
+              <time class="mail-time tabular" :title="timeOf(m, true)">
+                {{ timeOf(m) }}
+              </time>
             </span>
 
             <span class="mail-mid">
@@ -747,12 +817,12 @@ async function finish() {
                   :size="11"
                   class="star-indicator"
                 />
-                <i v-if="m.unread" class="unread-dot" />
               </span>
             </span>
 
             <span class="mail-bot">
               <span
+                v-if="m.source === 'temp' || s.accounts.length !== 1"
                 class="source-chip"
                 :class="{ temp: m.source === 'temp' }"
               >
@@ -828,10 +898,10 @@ async function finish() {
           {{
             s.filter === "starred" && !s.search && !s.unreadOnly
               ? "暂无收藏邮件"
-              : s.unreadOnly
-                ? "没有未读邮件"
-                : s.search
-                  ? "没有匹配的邮件"
+              : s.search
+                ? (s.unreadOnly ? "没有匹配的未读邮件" : "没有匹配的邮件")
+                : s.unreadOnly
+                  ? "没有未读邮件"
                   : "暂无邮件"
           }}
         </span>

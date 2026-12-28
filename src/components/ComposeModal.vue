@@ -558,7 +558,7 @@ function insertBodyEmoji(emoji: string) {
         </small>
       </div>
 
-      <p v-if="formError" class="error" style="font-size: 12.5px">
+      <p v-if="formError" class="error" style="font-size: var(--text-control)">
         {{ formError }}
       </p>
 

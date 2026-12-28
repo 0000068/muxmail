@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, watch } from "vue";
+import { defineAsyncComponent, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api/ipc";
@@ -43,11 +43,20 @@ import OnboardingView from "./components/OnboardingView.vue";
 import MailListPane from "./components/MailListPane.vue";
 import MailReaderPane from "./components/MailReaderPane.vue";
 import NavRail from "./components/NavRail.vue";
-import SettingsModal from "./components/SettingsModal.vue";
-import MailboxDialog from "./components/MailboxDialog.vue";
-import ComposeModal from "./components/ComposeModal.vue";
-import SetupGuideModal from "./components/SetupGuideModal.vue";
 import Icon from "./components/Icon.vue";
+
+const SettingsModal = defineAsyncComponent(
+  () => import("./components/SettingsModal.vue"),
+);
+const MailboxDialog = defineAsyncComponent(
+  () => import("./components/MailboxDialog.vue"),
+);
+const ComposeModal = defineAsyncComponent(
+  () => import("./components/ComposeModal.vue"),
+);
+const SetupGuideModal = defineAsyncComponent(
+  () => import("./components/SetupGuideModal.vue"),
+);
 
 const list = ref<InstanceType<typeof MailListPane>>();
 const reader = ref<InstanceType<typeof MailReaderPane>>();
@@ -89,6 +98,7 @@ function keys(e: KeyboardEvent) {
     else if (s.boxDialog) s.boxDialog = "";
     else if (s.settings) s.settings = false;
     else if (isNarrowViewport.value && s.sidebarOpen) s.sidebarOpen = false;
+    else if (reader.value?.blurQuickReply()) list.value?.scrollSelectedIntoView();
     else if (s.batchMode) exitBatchMode();
     else if (s.search) s.search = "";
     else if (s.onboarding) return;
@@ -158,14 +168,15 @@ function keys(e: KeyboardEvent) {
   )
     return;
 
-  if (e.key === "ArrowDown" || e.key === "j") {
+  const down = e.key === "ArrowDown" || e.key === "j";
+  if (down || e.key === "ArrowUp" || e.key === "k") {
     e.preventDefault();
-    selectRelative(1);
-    list.value?.scrollSelectedIntoView();
-  } else if (e.key === "ArrowUp" || e.key === "k") {
-    e.preventDefault();
-    selectRelative(-1);
-    list.value?.scrollSelectedIntoView();
+    const delta = down ? 1 : -1;
+    if (s.batchMode) list.value?.moveBatchFocus(delta);
+    else {
+      selectRelative(delta);
+      list.value?.scrollSelectedIntoView();
+    }
   } else if (e.key === "Delete") {
     if (s.batchMode) {
       if (checkedMails.value.length) {
@@ -176,6 +187,11 @@ function keys(e: KeyboardEvent) {
       e.preventDefault();
       remove(selected.value);
     }
+  } else if (e.key.toLowerCase() === "u") {
+    e.preventDefault();
+    s.unreadOnly = !s.unreadOnly;
+  } else if (s.batchMode) {
+    return;
   } else if (e.key === "m" && selected.value?.unread) {
     e.preventDefault();
     void mark(selected.value);
@@ -185,9 +201,6 @@ function keys(e: KeyboardEvent) {
   } else if (e.key.toLowerCase() === "s" && selected.value) {
     e.preventDefault();
     toggleStar(selected.value);
-  } else if (e.key.toLowerCase() === "u") {
-    e.preventDefault();
-    s.unreadOnly = !s.unreadOnly;
   }
 }
 

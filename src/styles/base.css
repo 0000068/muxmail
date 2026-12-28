@@ -5,17 +5,9 @@
 }
 
 :root {
-  font:
-    13.5px/1.5 "Segoe UI Variable Text",
-    "Segoe UI",
-    "Microsoft YaHei UI",
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font: var(--text-body)/1.5 var(--ui-font);
   color: var(--salt-text);
   background: var(--salt-bg);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
 
 body {
@@ -75,6 +67,7 @@ kbd {
 /* Base interactive elements */
 button,
 input,
+select,
 textarea {
   color: inherit;
   font: inherit;
@@ -96,8 +89,8 @@ button {
   font-weight: 500;
   white-space: nowrap;
   transition:
-    background 0.16s ease,
-    color 0.16s ease,
+    background 0.12s ease,
+    color 0.12s ease,
     box-shadow 0.18s var(--ease-spring),
     transform 0.18s var(--ease-spring),
     opacity 0.14s ease;
@@ -109,8 +102,8 @@ button:hover:not(:disabled) {
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.972);
-  opacity: 0.92;
+  transform: scale(0.985);
+  opacity: 0.86;
 }
 
 button:disabled,
@@ -131,13 +124,12 @@ button.primary {
   background: var(--salt-primary-bg);
   box-shadow: var(--salt-shadow-primary);
   color: var(--salt-primary-fg);
-  font-weight: 550;
+  font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
   background: var(--salt-primary-bg-hover);
   box-shadow: var(--salt-shadow-primary-hover);
-  transform: translateY(-0.5px);
 }
 
 button.primary:active:not(:disabled) {
@@ -225,7 +217,7 @@ button.icon-btn:hover:not(:disabled) {
   border-radius: var(--salt-radius-btn);
   background: var(--salt-input);
   color: var(--salt-text);
-  font-size: 13.5px;
+  font-size: var(--text-body);
   transition:
     background 0.14s ease,
     border-color 0.14s ease,
@@ -350,7 +342,7 @@ fieldset {
   background: var(--salt-input);
   box-shadow: var(--salt-shadow-btn);
   border-radius: var(--salt-radius-btn);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 500;
   color: var(--salt-text);
 }
@@ -407,8 +399,8 @@ fieldset {
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  font-size: 12.5px;
-  font-weight: 450;
+  font-size: var(--text-control);
+  font-weight: 400;
   text-align: left;
 }
 
@@ -508,8 +500,8 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 16px;
-  min-height: 48px;
+  padding: 13px 16px;
+  min-height: 50px;
 }
 
 .salt-group-item + .salt-group-item {
@@ -519,18 +511,19 @@ fieldset {
 .salt-group-item-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
 .salt-group-item-copy strong {
-  font-size: 13.5px;
-  font-weight: 550;
+  font-size: var(--text-body);
+  font-weight: 600;
 }
 
 .salt-group-item-copy small {
   color: var(--salt-sub-text);
-  font-size: 12px;
+  font-size: var(--text-control);
+  line-height: 1.55;
 }
 
 .glass-bar {
@@ -540,18 +533,25 @@ fieldset {
 
 /* ==================== TitleBar (40px Crisp Architectural Frame) ==================== */
 .titlebar {
+  position: relative;
   height: 40px;
   min-height: 40px;
   display: flex;
   align-items: center;
   padding-left: 8px;
-  background: var(--salt-bg);
-  border-bottom: 1px solid var(--salt-divider);
+  background: var(--toolbar);
+  box-shadow: inset 0 -1px var(--salt-divider);
   user-select: none;
   z-index: 20;
 }
 
+/* Only the search field yields space when the list expands on small windows. */
+.titlebar > :is(.titlebar-brand, .titlebar-menu, .titlebar-led, .titlebar-tools, .win-controls) {
+  flex-shrink: 0;
+}
+
 .titlebar-menu {
+  transition: margin 0.2s var(--ease-spring), background 0.12s ease;
   width: 32px;
   height: 30px;
   padding: 0;
@@ -561,7 +561,7 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-.titlebar-menu:hover {
+.titlebar-menu:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
@@ -572,6 +572,8 @@ fieldset {
 }
 
 .titlebar-brand {
+  width: 112px;
+  transition: width 0.2s var(--ease-spring), padding 0.2s var(--ease-spring);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -580,24 +582,77 @@ fieldset {
 }
 
 .titlebar-brand strong {
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.02em;
   pointer-events: none;
 }
 
-.titlebar-led {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border-radius: var(--salt-radius-pill);
-  background: transparent;
+/* The title and navigation form a single inset surface while the rail is open. */
+.titlebar.rail-open {
+  background: var(--pane-list);
   box-shadow: none;
-  display: grid;
-  place-items: center;
 }
 
-.titlebar-led:hover {
+.titlebar::before {
+  content: "";
+  transition: width 0.2s var(--ease-spring), opacity 0.16s ease;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  inset: 7px auto 0 7px;
+  width: 0;
+  border-radius: 17px 17px 0 0;
+  background: var(--rail-bg);
+  border: 1px solid var(--salt-divider);
+  border-bottom: 0;
+  box-shadow: inset 0 1px var(--window-edge);
+  z-index: -1;
+}
+
+.titlebar.rail-open::before {
+  width: calc(var(--rail-width) - 7px);
+  opacity: 1;
+}
+
+.rail-open .titlebar-brand {
+  padding: 10px 8px 0 12px;
+  width: calc(var(--rail-width) - 52px);
+}
+
+.rail-open .titlebar-menu {
+  color: var(--salt-sub-text);
+  margin: 10px 12px 0 0;
+}
+
+#mail-search:has(.search-well) {
+  margin-inline: 14px;
+  min-width: 0;
+}
+
+@media (max-width: 980px) {
+  .search-well kbd { display: none; }
+}
+
+#mail-search[inert] {
+  opacity: .5;
+}
+
+.titlebar-led {
+  min-width: 0;
+  max-width: clamp(98px, 11vw, 150px);
+  height: 26px;
+  margin-right: 10px;
+  padding: 0 8px;
+  gap: 8px;
+  font-size: 12px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--salt-sub-text);
+  box-shadow: none;
+}
+
+.titlebar-led:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
 }
@@ -622,6 +677,7 @@ fieldset {
 
 .titlebar-drag {
   flex: 1;
+  min-width: 68px;
   height: 100%;
 }
 
@@ -643,7 +699,7 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-.titlebar-tool:hover {
+.titlebar-tool:hover:not(:disabled) {
   background: var(--salt-sub-bg);
   box-shadow: var(--salt-shadow-sm);
   color: var(--salt-text);
@@ -659,8 +715,8 @@ fieldset {
   position: absolute;
   top: 5px;
   right: 5px;
-  width: 6.5px;
-  height: 6.5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--salt-highlight);
   box-shadow: 0 0 0 2px var(--salt-bg);
@@ -689,7 +745,7 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-.win-btn:hover {
+.win-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
@@ -699,44 +755,98 @@ fieldset {
   transform: none;
 }
 
-.win-btn.close:hover {
+.win-btn.close:hover:not(:disabled) {
   background: #e81123;
   box-shadow: none;
   color: #ffffff;
 }
 
-/* ==================== Onboarding (Native Centered SaltUI Setup Sheet) ==================== */
+/* Connection setup */
 .welcome {
   flex: 1;
   display: flex;
   justify-content: center;
   align-items: safe center;
-  padding: 28px 24px;
-  background: var(--salt-bg);
+  padding: 20px;
+  background:
+    radial-gradient(ellipse at 18% 80%, var(--setup-tint), transparent 60%),
+    radial-gradient(ellipse at 85% 20%, var(--setup-tint), transparent 60%),
+    var(--salt-bg);
 }
 
 .setup-sheet {
-  width: min(460px, 100%);
+  width: min(456px, 100%);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  padding: 30px 32px 22px;
+  background: var(--salt-glass);
+  border-radius: 24px;
+  box-shadow: 0 24px 70px #14285314, 0 3px 8px #14285308, 0 0 0 1px var(--salt-stroke);
 }
 
 .setup-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 2px;
+  text-align: center;
+}
+
+.setup-header .app-logo {
+  margin: 0 auto 12px;
+  box-shadow: 0 5px 12px #1172dd30, 0 1px 2px #1172dd25;
 }
 
 .setup-header h1 {
-  font-size: 20px;
+  font-size: 23px;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
 .setup-header p {
+  margin-top: 4px;
   font-size: 13px;
+}
+
+.setup-sheet .conn-form {
+  background: var(--salt-sub-bg-solid);
+}
+
+.setup-sheet .conn-actions {
+  flex-direction: column;
+  padding: 12px;
+}
+
+.setup-sheet .conn-actions .row,
+.setup-sheet .conn-actions button {
+  width: 100%;
+}
+
+.setup-sheet .conn-msg:empty {
+  display: none;
+}
+
+.setup-sheet .setup-guide {
+  align-self: center;
+  color: var(--salt-highlight-text);
+  font-size: 13px;
+  padding: 3px 8px;
+}
+
+.setup-privacy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--text-caption);
+  color: var(--salt-tertiary-text);
+}
+
+@media (max-height: 740px) {
+  .welcome { padding: 10px 20px; }
+  .setup-sheet { padding: 16px 26px; gap: 10px; }
+  .setup-sheet .salt-form-row { min-height: 38px; }
+  .setup-header .app-logo { width: 40px; height: 40px; margin-bottom: 4px; }
+  .setup-header h1 { font-size: 20px; }
+  .setup-sheet .conn-actions { padding: 8px; }
+  .setup-sheet:has(.setup-enter) .setup-header p { display: none; }
 }
 
 .tab-ok-dot {
@@ -770,7 +880,7 @@ fieldset {
 
 .conn-meta-title {
   color: var(--salt-sub-text);
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .status-text {
@@ -798,7 +908,8 @@ fieldset {
 }
 
 .salt-form-row:focus-within {
-  background: var(--salt-sub-bg-hover);
+  background: var(--salt-highlight-soft);
+  box-shadow: inset 3px 0 var(--salt-highlight);
 }
 
 .salt-form-label {
@@ -814,7 +925,7 @@ fieldset {
   padding: 0 4px;
   background: transparent;
   color: var(--salt-text);
-  font-size: 13.5px;
+  font-size: var(--text-body);
 }
 
 .salt-row-input:focus {
@@ -871,23 +982,18 @@ fieldset {
 }
 
 .setup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 2px 2px 0;
+  margin-top: auto;
 }
 
 .setup-enter {
-  height: 34px;
-  padding: 0 16px;
+  height: 38px;
+  flex: 1;
 }
 
 .inline-state {
   margin-left: 8px;
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: var(--text-caption);
+  font-weight: 600;
 }
 
 .settings-expand {
@@ -922,14 +1028,15 @@ fieldset {
 /* 2-Column Flagship SaltUI Desktop Settings */
 .modal-settings {
   width: min(740px, 100%);
-  height: min(580px, 86dvh);
+  height: min(560px, 85dvh);
+  background: var(--salt-canvas);
   padding: 0;
   gap: 0;
   overflow: hidden;
 }
 
 .settings-head {
-  padding: 15px 18px 13px 20px;
+  padding: 12px 16px 12px 20px;
   border-bottom: 1px solid var(--salt-divider);
   flex: none;
 }
@@ -946,7 +1053,7 @@ fieldset {
   flex: none;
   padding: 12px 10px;
   border-right: 1px solid var(--salt-divider);
-  background: var(--salt-bg);
+  background: var(--rail-surface);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -966,10 +1073,9 @@ fieldset {
   right: 0;
   height: 36px;
   border-radius: 10px;
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-thumb);
+  background: var(--rail-selection);
   transform: translate3d(0, calc(var(--nav-idx, 0) * 40px), 0);
-  transition: transform 0.3s var(--ease-bounce);
+  transition: transform 0.16s var(--ease-spring);
   pointer-events: none;
   will-change: transform;
 }
@@ -999,13 +1105,24 @@ fieldset {
 .settings-nav-btn.active {
   background: transparent;
   box-shadow: none;
-  color: var(--salt-text);
+  color: var(--salt-highlight-text);
   font-weight: 600;
 }
 
-.settings-nav-btn.active .icon {
-  color: var(--salt-highlight-text);
+.settings-symbol {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: white;
+  background: linear-gradient(#ffffff38, transparent), #007aff;
+  box-shadow: 0 1px 2px #1e274126, inset 0 1px #ffffff38;
 }
+
+.settings-symbol.sync { background-color: #ed4242; }
+.settings-symbol.appearance { background-color: #8057d7; }
+.settings-symbol.about { background-color: #697482; }
 
 .settings-nav-dot {
   margin-left: auto;
@@ -1022,21 +1139,21 @@ fieldset {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-tertiary-text);
 }
 
 .settings-body {
   flex: 1;
   min-width: 0;
-  padding: 16px 20px 20px;
+  padding: 20px 22px 24px;
   background: var(--salt-canvas);
 }
 
 .settings-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 /* ==================== Workspace (3-Column Classic Desktop Mail Layout) ==================== */
@@ -1045,7 +1162,7 @@ fieldset {
   display: flex;
   flex: 1;
   min-height: 0;
-  background: var(--salt-bg);
+  background: var(--pane-list);
 }
 
 .rail-overlay-scrim {
@@ -1057,13 +1174,13 @@ fieldset {
 
 /* Column 1: Permanent Collapsible Left Navigation Rail (floating overlay on narrow viewports) */
 .nav-rail {
-  width: 214px;
+  width: var(--rail-width);
   flex: none;
   min-height: 0;
   overflow: hidden;
   transition:
-    width 0.26s var(--ease-spring),
-    opacity 0.18s ease;
+    width 0.2s var(--ease-spring),
+    opacity 0.16s ease;
 }
 
 .nav-rail.is-overlay {
@@ -1072,8 +1189,12 @@ fieldset {
   top: 0;
   bottom: 0;
   z-index: 30;
-  background: var(--salt-pane);
-  box-shadow: var(--salt-shadow-pop);
+  background: transparent;
+  filter: drop-shadow(5px 12px 12px #0b18331c);
+}
+
+.nav-rail.is-overlay .nav-rail-inner {
+  background-color: var(--rail-bg);
 }
 
 .nav-rail.collapsed {
@@ -1107,7 +1228,7 @@ fieldset {
   background: transparent;
   box-shadow: none;
   color: var(--salt-text);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 600;
 }
 
@@ -1118,26 +1239,43 @@ fieldset {
 }
 
 .nav-rail-inner {
-  width: 214px;
-  height: 100%;
+  width: calc(var(--rail-width) - 7px);
+  height: calc(100% - 7px);
+  margin-left: 7px;
   display: flex;
   flex-direction: column;
-  padding: 10px 8px 8px 10px;
-  border-right: 1px solid var(--salt-divider);
+  padding: 14px 4px 9px 9px;
+  background: var(--rail-surface);
+  border: 1px solid var(--salt-divider);
+  border-top: 0;
+  border-radius: 0 0 17px 17px;
+  box-shadow: 0 2px 5px #17345407;
 }
 
 .rail-cta {
-  padding: 0 2px 10px;
+  padding: 0 8px 15px 2px;
   flex: none;
 }
 
 .rail-compose-btn {
   width: 100%;
-  height: 36px;
-  border-radius: 10px;
-  font-size: 13px;
+  height: 37px;
+  padding: 0 12px;
+  gap: 9px;
+  border-radius: 11px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  color: var(--salt-highlight-text);
+  background: var(--tool-surface);
+  box-shadow: var(--tool-shadow);
+}
+
+.rail-compose-btn kbd {
+  font-family: inherit;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--salt-tertiary-text);
+  font-size: var(--text-caption);
 }
 
 .rail-scroll {
@@ -1145,8 +1283,8 @@ fieldset {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 2px 2px 10px;
+  gap: 18px;
+  padding: 2px 0 10px;
 }
 
 .rail-group {
@@ -1160,11 +1298,14 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 2px 8px 4px;
+  padding: 2px 10px 4px;
 }
 
 .rail-title {
-  font-size: 11px;
+  font-size: var(--text-caption);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 650;
   color: var(--salt-tertiary-text);
   letter-spacing: 0.03em;
@@ -1193,8 +1334,8 @@ fieldset {
 
 .rail-item {
   width: 100%;
-  height: 33px;
-  padding: 0 9px;
+  height: 34px;
+  padding: 0 10px;
   justify-content: flex-start;
   gap: 8px;
   border-radius: 9px;
@@ -1212,9 +1353,15 @@ fieldset {
   color: var(--salt-text);
 }
 
-.rail-item.active {
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-thumb);
+.rail-item .icon,
+.rail-foot-btn .icon {
+  color: var(--salt-highlight);
+}
+
+.rail-item.active,
+.rail-item.active:hover:not(:disabled) {
+  background: var(--rail-selection);
+  box-shadow: none;
   color: var(--salt-text);
   font-weight: 600;
 }
@@ -1232,11 +1379,11 @@ fieldset {
 }
 
 .rail-addr {
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 .rail-addr b {
-  font-weight: 550;
+  font-weight: 600;
   color: inherit;
 }
 
@@ -1246,13 +1393,13 @@ fieldset {
 }
 
 .rail-addr small {
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-tertiary-text);
 }
 
 .rail-dot {
-  width: 6.5px;
-  height: 6.5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex: none;
   margin: 0 4px;
@@ -1279,9 +1426,9 @@ fieldset {
   height: 18px;
   padding: 0 5.5px;
   border-radius: var(--salt-radius-pill);
-  background: var(--salt-highlight);
-  color: #ffffff;
-  font-size: 10.5px;
+  background: var(--salt-highlight-text);
+  color: var(--pane-list);
+  font-size: 11px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
@@ -1295,7 +1442,7 @@ fieldset {
 
 .rail-add {
   color: var(--salt-tertiary-text);
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 /* Temp quick-generate split control inside left rail */
@@ -1303,10 +1450,10 @@ fieldset {
   position: relative;
   display: flex;
   align-items: stretch;
-  margin: 2px 0 6px;
+  margin: 2px 2px 6px;
   border-radius: 10px;
-  background: var(--salt-subtle-btn);
-  box-shadow: var(--salt-shadow-btn);
+  background: var(--tool-surface);
+  box-shadow: var(--tool-shadow);
   overflow: hidden;
   transition:
     box-shadow 0.16s ease,
@@ -1326,7 +1473,7 @@ fieldset {
   background: transparent;
   box-shadow: none;
   color: var(--salt-text);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 560;
 }
 
@@ -1389,8 +1536,7 @@ fieldset {
 }
 
 .rail-temp-row.active {
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-thumb);
+  background: var(--rail-selection);
 }
 
 .rail-temp-row.invalid .rail-addr b {
@@ -1457,20 +1603,20 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-.rail-act-btn:hover {
+.rail-act-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
 }
 
-.rail-act-btn.danger:hover {
+.rail-act-btn.danger:hover:not(:disabled) {
   background: var(--salt-danger-soft);
   color: var(--salt-danger);
 }
 
 .rail-empty-hint {
   padding: 4px 10px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-tertiary-text);
 }
 
@@ -1490,7 +1636,7 @@ fieldset {
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 500;
 }
 
@@ -1502,6 +1648,7 @@ fieldset {
 
 /* Column 2: Crisp Porcelain Mail List Pane */
 .list-pane {
+  container-type: inline-size;
   position: relative;
   flex: none;
   display: flex;
@@ -1516,7 +1663,7 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 2px 2px 4px;
+  padding: 2px 0 2px 2px;
 }
 
 .list-head-title-wrap {
@@ -1527,7 +1674,7 @@ fieldset {
 }
 
 .list-head-title {
-  font-size: 14.5px;
+  font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--salt-text);
@@ -1535,12 +1682,14 @@ fieldset {
 
 .list-head-count {
   flex: none;
-  padding: 1px 6.5px;
-  border-radius: var(--salt-radius-pill);
-  background: var(--salt-well);
-  color: var(--salt-sub-text);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  color: var(--salt-tertiary-text);
+}
+
+@container (max-width: 284px) {
+  .list-head-count { display: none; }
+  button.list-tool-btn { width: 24px; }
+  .list-head-title { font-size: 15px; }
 }
 
 .resize-handle {
@@ -1578,65 +1727,61 @@ fieldset {
 .list-controls {
   position: relative;
   z-index: 8;
-  padding: 6px 10px 8px;
+  padding: 8px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.search-row {
+.search-well {
+  max-width: 100%;
   display: flex;
   align-items: center;
+  height: 30px;
+  padding: 0 10px;
   gap: 6px;
+  border-radius: 9px;
+  color: var(--salt-tertiary-text);
+  background: var(--salt-well);
+  box-shadow: inset 0 0 0 1px var(--salt-divider);
+  cursor: text;
+  transition: background .15s ease, box-shadow .16s ease;
 }
 
-/* Soft-Filled Search Well (Telegram / Apple Mail style) */
-.search-well {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 4px 0 10px;
-  border-radius: 10px;
-  background: var(--salt-input);
-  box-shadow: inset 0 0 0 1px transparent;
-  overflow: hidden;
-  transition:
-    background 0.16s ease,
-    box-shadow 0.18s ease;
+.search-well > .icon,
+.search-well kbd {
+  pointer-events: none;
+}
+
+.search-well kbd {
+  font: inherit;
+  font-size: var(--text-caption);
+  white-space: nowrap;
 }
 
 .search-well:focus-within {
   background: var(--salt-input-focus);
-  box-shadow:
-    inset 0 0 0 1px var(--salt-stroke-strong),
-    0 0 0 2.5px var(--salt-highlight-ring);
+  color: var(--salt-highlight);
+  box-shadow: inset 0 0 0 1px var(--salt-highlight), var(--focus-ring);
 }
 
-.top-refresh-btn {
-  width: 35px;
-  height: 35px;
+.search-well:focus-within kbd {
+  visibility: hidden;
+}
+
+.clear-search,
+.clear-search:hover:not(:disabled) {
+  width: 16px;
+  height: 16px;
   padding: 0;
-  flex: none;
-  border-radius: 10px;
-  background: var(--salt-subtle-btn);
-  box-shadow: var(--salt-shadow-btn);
-  color: var(--salt-sub-text);
-}
-
-.top-refresh-btn:hover:not(:disabled) {
-  background: var(--salt-subtle-btn-hover);
-  box-shadow: var(--salt-shadow-btn-hover);
-  color: var(--salt-text);
-}
-
-.search-icon {
-  color: var(--salt-tertiary-text);
+  border-radius: 50%;
+  background: var(--salt-tertiary-text);
+  box-shadow: none;
+  color: var(--salt-canvas);
 }
 
 .search-well input {
+  color: var(--salt-text);
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -1654,18 +1799,7 @@ fieldset {
   color: var(--salt-tertiary-text);
 }
 
-.kbd-hint {
-  flex: none;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--salt-sub-bg-hover);
-  color: var(--salt-tertiary-text);
-  font-size: 11px;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
-}
-
-/* SaltUI Sliding Recessed Segmented Control */
+/* Segmented controls */
 .segments {
   position: relative;
   display: grid;
@@ -1685,10 +1819,10 @@ fieldset {
   left: 3px;
   width: calc((100% - 6px) / var(--seg-count, 3));
   border-radius: 7.5px;
-  background: var(--salt-popup-solid);
+  background: var(--salt-thumb);
   box-shadow: var(--salt-shadow-thumb);
   transform: translate3d(calc(var(--seg-idx, 0) * 100%), 0, 0);
-  transition: transform 0.32s var(--ease-bounce);
+  transition: transform 0.16s var(--ease-spring);
   will-change: transform;
   pointer-events: none;
 }
@@ -1702,12 +1836,12 @@ fieldset {
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 500;
   gap: 5px;
 }
 
-.seg-btn:hover:not(.active) {
+.segments .seg-btn:hover:not(:disabled) {
   background: transparent;
   box-shadow: none;
   color: var(--salt-text);
@@ -1721,7 +1855,7 @@ fieldset {
 }
 
 .segments:not(.sliding) .seg-btn.active {
-  background: var(--salt-popup);
+  background: var(--salt-thumb);
   box-shadow: var(--salt-shadow-thumb);
 }
 
@@ -1730,9 +1864,9 @@ fieldset {
   height: 16px;
   min-width: 16px;
   border-radius: var(--salt-radius-pill);
-  background: var(--salt-highlight);
-  color: #ffffff;
-  font-size: 10.5px;
+  background: var(--salt-highlight-text);
+  color: var(--pane-list);
+  font-size: 11px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
@@ -1765,10 +1899,10 @@ fieldset {
   left: 2px;
   width: calc((100% - 4px) / var(--seg-count, 2));
   border-radius: 6.5px;
-  background: var(--salt-popup-solid);
+  background: var(--salt-thumb);
   box-shadow: var(--salt-shadow-thumb);
   transform: translate3d(calc(var(--seg-idx, 0) * 100%), 0, 0);
-  transition: transform 0.3s var(--ease-bounce);
+  transition: transform 0.16s var(--ease-spring);
   will-change: transform;
   pointer-events: none;
 }
@@ -1786,7 +1920,7 @@ fieldset {
   font-weight: 500;
 }
 
-.mini-pill:hover:not(.active) {
+.mini-pills .mini-pill:hover:not(:disabled) {
   background: transparent;
   box-shadow: none;
   color: var(--salt-text);
@@ -1802,7 +1936,8 @@ fieldset {
 /* Mail list rows */
 .messages {
   flex: 1;
-  padding: 2px 8px 10px;
+  padding: 0 6px 12px 12px;
+  scroll-padding-block: 6px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1811,7 +1946,7 @@ fieldset {
 .messages-stack {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 /* Shimmer skeleton rows while loading */
@@ -1820,13 +1955,6 @@ fieldset {
   align-items: center;
   gap: 11px;
   padding: 10px 11px;
-}
-
-.skeleton-circle {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  flex: none;
 }
 
 .skeleton-lines {
@@ -1881,7 +2009,7 @@ fieldset {
 
 .err-banner button {
   padding: 4px 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   background: var(--salt-sub-bg);
   color: var(--salt-text);
 }
@@ -1890,25 +2018,27 @@ fieldset {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   width: 100%;
-  padding: 10px 11px 10px 12px;
-  border-radius: 11px;
+  padding: 11px 12px 11px 24px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition:
-    background 0.14s ease,
-    box-shadow 0.16s ease;
+  transition: box-shadow 0.16s ease;
+}
+
+.mail-row:has(.batch-check-slot) {
+  padding-left: 8px;
 }
 
 .mail-row::after {
   content: "";
   position: absolute;
-  left: 56px;
+  left: 24px;
   right: 12px;
-  bottom: -1.5px;
+  bottom: -2px;
   height: 1px;
   background: var(--salt-divider);
   pointer-events: none;
@@ -1934,21 +2064,50 @@ fieldset {
   background: var(--salt-sub-bg-hover);
 }
 
-.mail-row.selected,
-.mail-row.selected:hover {
-  background: var(--salt-selected);
-  box-shadow: var(--salt-shadow-selected);
+.mail-row.selected {
+  background: var(--salt-well-hover);
 }
 
-.mail-row.selected::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 13px;
-  bottom: 13px;
-  width: 3px;
-  border-radius: 99px;
-  background: var(--salt-highlight);
+.messages:focus-within .mail-row.selected {
+  background: var(--mail-selection);
+  box-shadow: inset 0 1px 0 #ffffff1a;
+}
+
+.messages:focus-within .mail-row.selected .unread-dot {
+  background: white;
+}
+
+.messages:focus-within .mail-row.selected .row-quick-actions,
+.messages:focus-within .mail-row.selected .row-otp-more {
+  --salt-popup: var(--mail-selection);
+  --salt-text: white;
+  --salt-sub-text: white;
+  --salt-sub-bg-hover: #ffffff26;
+  --salt-danger-soft: #be182e;
+  --salt-danger: white;
+  box-shadow: none;
+}
+
+.messages:focus-within .mail-row.selected .mail-lines {
+  --salt-text: white;
+  --salt-sub-text: #fff;
+  --salt-tertiary-text: #f4f8ff;
+  --salt-highlight: white;
+  --salt-highlight-text: white;
+  --salt-highlight-soft: #00347440;
+  --salt-temp: white;
+  --salt-temp-soft: #00347440;
+  --salt-danger: white;
+  --salt-danger-soft: #9f1d28;
+  --salt-warning: white;
+  --salt-warning-soft: #803c00;
+  --salt-chip-fg: white;
+  --salt-chip-bg: #00347440;
+}
+
+.mail-row.selected:focus-visible {
+  outline: 1px solid #ffffff90;
+  outline-offset: -3px;
 }
 
 .mail-row.thread-active {
@@ -1977,7 +2136,7 @@ fieldset {
 }
 
 .mail-subject.as-preview {
-  font-weight: 450;
+  font-weight: 400;
   color: var(--salt-sub-text);
 }
 
@@ -2007,17 +2166,17 @@ fieldset {
 }
 
 .mail-row:hover .row-quick-actions,
-.mail-row:focus-within .row-quick-actions,
+.mail-row:has(.quick-icon-btn:focus-visible) .row-quick-actions,
 .mail-row:hover .row-otp-more,
-.mail-row:focus-within .row-otp-more {
+.mail-row:has(.quick-icon-btn:focus-visible) .row-otp-more {
   opacity: 1;
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
 }
 
 /* Only hide Line-1 timestamp on hover; NEVER hide Line-2 OTP chip or indicators */
-.mail-row:hover .mail-time,
-.mail-row:focus-within .mail-time {
+.mail-row:not(.checked):has(.quick-icon-btn):hover .mail-time,
+.mail-row:has(.quick-icon-btn:focus-visible) .mail-time {
   opacity: 0;
 }
 
@@ -2036,19 +2195,18 @@ fieldset {
   color: var(--salt-sub-text);
 }
 
-.quick-icon-btn:hover {
+.quick-icon-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
 }
 
-.quick-icon-btn.danger:hover {
+.quick-icon-btn.danger:hover:not(:disabled) {
   background: var(--salt-danger-soft);
   box-shadow: none;
   color: var(--salt-danger);
 }
 
-/* Curated Telegram/Apple-Grade Jewel Gradient Avatar */
 .avatar {
   position: relative;
   width: 38px;
@@ -2057,25 +2215,16 @@ fieldset {
   flex: none;
   display: grid;
   place-items: center;
-  font-size: 14.5px;
+  font-size: var(--text-reading);
   font-weight: 650;
   letter-spacing: -0.01em;
-  background: linear-gradient(
-    150deg,
-    var(--av-from, #3b82f6) 0%,
-    var(--av-to, #2563eb) 100%
-  );
-  color: #ffffff;
-  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 1px 2px rgba(15, 23, 42, 0.12);
+  background: color-mix(in srgb, var(--avatar-color) 14%, white);
+  color: color-mix(in srgb, var(--avatar-color) 72%, black);
 }
 
 [data-theme="dark"] .avatar {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 1px 3px rgba(0, 0, 0, 0.3);
+  background: color-mix(in srgb, var(--avatar-color) 32%, #182033);
+  color: color-mix(in srgb, var(--avatar-color) 30%, white);
 }
 
 .avatar-sm {
@@ -2084,32 +2233,8 @@ fieldset {
   font-size: 14px;
 }
 
-.avatar-list {
-  width: 36px;
-  height: 36px;
-  font-size: 13.5px;
-}
-
-.avatar-badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--pane-list);
-  color: var(--salt-temp);
-  box-shadow: 0 0 0 2px var(--pane-list);
-}
-
-.mail-row.selected .avatar-badge {
-  background: var(--salt-selected);
-  box-shadow: 0 0 0 2px var(--salt-selected);
-}
-
 .mail-lines {
+  line-height: 20px;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -2125,8 +2250,8 @@ fieldset {
 }
 
 .mail-sender {
-  font-size: 13.5px;
-  font-weight: 550;
+  font-size: var(--text-reading);
+  font-weight: 600;
   color: var(--salt-text);
   min-width: 0;
   overflow: hidden;
@@ -2139,7 +2264,7 @@ fieldset {
 }
 
 .mail-time {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--salt-tertiary-text);
   flex: none;
   transition: opacity 0.14s ease;
@@ -2157,9 +2282,9 @@ fieldset {
 }
 
 .mail-subject {
-  font-size: 13px;
+  font-size: var(--text-body);
+  line-height: 20px;
   color: var(--salt-text);
-  opacity: 0.9;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2167,8 +2292,7 @@ fieldset {
 }
 
 .mail-row.unread .mail-subject {
-  font-weight: 600;
-  opacity: 1;
+  font-weight: 500;
 }
 
 .mail-indicators {
@@ -2191,8 +2315,11 @@ fieldset {
 }
 
 .unread-dot {
-  width: 7px;
-  height: 7px;
+  position: absolute;
+  left: 9px;
+  top: 17px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--salt-highlight);
   flex: none;
@@ -2207,13 +2334,17 @@ fieldset {
 
 .source-chip {
   flex: none;
+  max-width: 44%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 6px;
   border-radius: 5px;
-  font-size: 11px;
-  font-weight: 550;
+  font-size: var(--text-caption);
+  font-weight: 500;
   background: var(--salt-chip-bg);
   color: var(--salt-chip-fg);
-  line-height: 1.45;
+  line-height: 18px;
 }
 
 .source-chip.temp {
@@ -2222,8 +2353,8 @@ fieldset {
 }
 
 .mail-preview {
-  font-size: 12px;
-  color: var(--salt-sub-text);
+  font-size: 13px;
+  color: var(--salt-tertiary-text);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2244,7 +2375,7 @@ fieldset {
 
 .load-more {
   margin: 8px auto 4px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
   color: var(--salt-sub-text);
 }
 
@@ -2274,7 +2405,6 @@ fieldset {
 
 .split-btn:hover {
   box-shadow: var(--salt-shadow-primary-hover);
-  transform: translateY(-0.5px);
 }
 
 .split-btn-main {
@@ -2307,7 +2437,7 @@ fieldset {
   padding: 0 14px;
   flex: none;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
   background: var(--salt-subtle-btn);
   box-shadow: var(--salt-shadow-btn);
   color: var(--salt-text);
@@ -2316,7 +2446,6 @@ fieldset {
 .compose-dock-btn:hover:not(:disabled) {
   background: var(--salt-subtle-btn-hover);
   box-shadow: var(--salt-shadow-btn-hover);
-  transform: translateY(-0.5px);
 }
 
 .compose-dock-btn .icon {
@@ -2364,7 +2493,7 @@ fieldset {
   background: transparent;
   box-shadow: none;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .pop-menu-item:hover:not(:disabled) {
@@ -2405,25 +2534,39 @@ fieldset {
   text-align: center;
 }
 
-.empty-emblem {
-  width: 58px;
-  height: 58px;
-  border-radius: 16px;
-  margin-bottom: 6px;
-  display: grid;
-  place-items: center;
-  background: var(--salt-sub-bg);
-  box-shadow:
-    0 8px 22px rgba(15, 23, 42, 0.06),
-    0 0 0 1px var(--salt-stroke);
-  color: var(--salt-highlight-text);
+.reader .empty-state {
+  background: var(--salt-canvas);
+  gap: 6px;
+}
+
+.empty-mail-icon {
+  color: var(--salt-tertiary-text);
+  stroke-width: 1.15;
+  opacity: .55;
+  margin-bottom: 8px;
 }
 
 .empty-state h2 {
-  font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--salt-text);
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--salt-sub-text);
+}
+
+.reader-shortcuts {
+  display: flex;
+  gap: 20px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--salt-tertiary-text);
+}
+
+.reader-shortcuts kbd {
+  font-family: inherit;
+  font-size: var(--text-caption);
+  margin-right: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--salt-well);
 }
 
 .empty-subtitle {
@@ -2495,12 +2638,12 @@ fieldset {
 .reader-actions button {
   height: 27px;
   padding: 0 7.5px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   border-radius: var(--salt-radius-btn);
 }
 
 .reader-subject {
-  font-size: 18.5px;
+  font-size: 19px;
   font-weight: 650;
   line-height: 1.35;
   letter-spacing: -0.015em;
@@ -2532,12 +2675,12 @@ fieldset {
 }
 
 .reader-sender-line b {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
 .reader-sender-line .muted {
-  font-size: 12.5px;
+  font-size: var(--text-control);
   overflow-wrap: anywhere;
 }
 
@@ -2597,7 +2740,7 @@ fieldset {
 }
 
 .otp-label {
-  font-size: 12.5px;
+  font-size: var(--text-control);
   color: var(--salt-sub-text);
   flex: none;
 }
@@ -2619,7 +2762,7 @@ fieldset {
   border-radius: 10px;
   background: var(--salt-sub-bg);
   box-shadow: var(--salt-shadow-sm);
-  font-size: 12.5px;
+  font-size: var(--text-control);
   color: var(--salt-sub-text);
 }
 
@@ -2657,7 +2800,7 @@ fieldset {
 
 .plain.embedded {
   padding: 0;
-  font-size: 13.5px;
+  font-size: var(--text-body);
   line-height: 1.62;
   background: transparent;
   box-shadow: none;
@@ -2666,8 +2809,8 @@ fieldset {
 /* ==================== Flagship Telegram Conversation Reader (v1.9.0) ==================== */
 .chat-header {
   flex: none;
-  height: 58px;
-  padding: 0 18px;
+  height: 56px;
+  padding: 0 20px;
   background: var(--glass-bar-bg);
   backdrop-filter: blur(20px) saturate(1.35);
   -webkit-backdrop-filter: blur(20px) saturate(1.35);
@@ -2680,7 +2823,7 @@ fieldset {
 }
 
 .chat-header.compact {
-  padding: 0 12px;
+  padding: 0 14px;
   gap: 8px;
 }
 
@@ -2688,7 +2831,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 11px;
-  min-width: 140px;
+  min-width: 0;
   flex: 1;
   overflow: hidden;
 }
@@ -2702,7 +2845,7 @@ fieldset {
 .avatar-bubble {
   width: 28px;
   height: 28px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .chat-peer-meta {
@@ -2720,7 +2863,7 @@ fieldset {
 }
 
 .chat-peer-top strong {
-  font-size: 14.5px;
+  font-size: var(--text-reading);
   font-weight: 660;
   color: var(--salt-text);
   letter-spacing: -0.015em;
@@ -2749,11 +2892,11 @@ fieldset {
   background: transparent;
   box-shadow: none;
   color: var(--salt-sub-text);
-  font-size: 11.5px;
-  font-weight: 450;
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 
-.chat-peer-addr:hover {
+.chat-peer-addr:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
@@ -2768,50 +2911,56 @@ fieldset {
   color: var(--salt-tertiary-text);
 }
 
+button.chat-head-btn .icon,
+button.list-tool-btn .icon,
+.titlebar-tool .icon {
+  width: 16px;
+  height: 16px;
+}
+
+button.chat-head-btn {
+  border-radius: 50%;
+}
+
 .chat-head-acts {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
+  padding: 2px 5px;
+  border-radius: 22px;
+  background: var(--tool-surface);
+  box-shadow: var(--tool-shadow);
 }
 
+/* Keep the mode selector anchored while swapping reading surfaces. */
 .chat-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
   margin-right: 6px;
-  border-radius: 9px;
-  background: var(--salt-well);
+  border-radius: 16px;
 }
 
-.chat-mode-btn {
+.chat-mode-switch .chat-mode-btn {
   height: 25px;
   padding: 0 10px;
-  border-radius: 7px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--salt-sub-text);
-  font-size: 11.5px;
-  font-weight: 500;
+  border-radius: 14px;
 }
 
-.chat-mode-btn:hover:not(.active) {
-  background: transparent;
-  box-shadow: none;
-  color: var(--salt-text);
+.chat-mode-switch.sliding .seg-slider {
+  border-radius: 14px;
 }
 
-.chat-mode-btn.active {
-  background: var(--salt-sub-bg);
-  box-shadow: var(--salt-shadow-thumb);
-  color: var(--salt-text);
-  font-weight: 600;
+.chat-head-btn.danger-hover {
+  margin-left: 4px;
+  position: relative;
 }
 
-.chat-head-btn {
-  width: 31px;
-  height: 31px;
-  border-radius: 8px;
+.chat-head-btn.danger-hover::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  width: 1px;
+  height: 16px;
+  background: var(--salt-stroke-strong);
 }
 
 .chat-head-btn.danger-hover:hover:not(:disabled) {
@@ -2833,85 +2982,156 @@ fieldset {
 }
 
 .empty-hint {
-  margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--salt-sub-text);
 }
 
-/* Top-Aligned Single-Mail Document Mode */
+/* Standalone mail and the single-message view share a continuous page. */
+.document-mode {
+  --chat-canvas: var(--salt-canvas);
+  --chat-fade-end: var(--salt-canvas);
+  --chat-dock-shadow: 0 0 0 1px var(--salt-stroke-strong), 0 3px 12px #18274809;
+  --chat-dock-strip: var(--salt-bg);
+  background: var(--salt-canvas);
+  container-type: inline-size;
+}
+
+.document-mode .chat-header:not(:has(.chat-mode-switch)) {
+  height: 50px;
+}
+
+.document-mode .chat-header {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+.doc-origin {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--salt-sub-text);
+}
+
 .doc-scroll {
   flex: 1;
   min-height: 0;
-  padding: 18px clamp(16px, 3vw, 28px) 24px;
+  padding: 16px clamp(20px, 5cqw, 44px) 32px;
 }
 
 .doc-card {
-  width: min(820px, 100%);
+  width: min(760px, 100%);
   margin: 0 auto;
-  border-radius: 14px;
-  background: var(--pane-list);
-  box-shadow: var(--salt-shadow-card);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .doc-head {
-  padding: 18px 22px 14px;
+  padding-bottom: 20px;
   border-bottom: 1px solid var(--salt-divider);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.doc-head-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.doc-date {
-  font-size: 12px;
-  color: var(--salt-sub-text);
 }
 
 .doc-subject {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 680;
-  line-height: 1.38;
-  letter-spacing: -0.015em;
-  color: var(--salt-text);
-  user-select: text;
+  margin-bottom: 20px;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.doc-envelope {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.doc-stamp {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+  align-self: start;
+  font-size: 12px;
+  color: var(--salt-tertiary-text);
 }
 
 .doc-meta-grid {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
 }
 
 .doc-meta-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: var(--text-control);
+  color: var(--salt-tertiary-text);
 }
 
 .doc-meta-row dt {
-  width: 44px;
   flex: none;
-  color: var(--salt-tertiary-text);
-  font-weight: 500;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .doc-meta-row dd {
   margin: 0;
   min-width: 0;
   flex: 1;
+}
+
+.doc-addr-btn .icon {
+  opacity: 0;
+  transition: opacity .14s ease;
+}
+
+.doc-addr-btn:is(:hover, :focus-visible, .copied) .icon {
+  opacity: 1;
+  color: var(--salt-highlight);
+}
+
+.doc-addr-btn.copied .icon {
+  color: var(--salt-success);
+}
+
+.doc-addr-btn strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--salt-text);
+}
+
+@container (min-width: 680px) {
+  .doc-subject { font-size: 24px; }
+}
+
+@container (max-width: 530px) {
+  .doc-subject { font-size: 20px; }
+  .doc-envelope {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+  }
+  .doc-envelope .avatar { grid-row: 1 / 3; align-self: start; }
+  .doc-stamp { grid-column: 2; display: flex; gap: 8px; }
+}
+
+@media (max-height: 680px) {
+  .document-mode .doc-scroll { padding-block: 8px 22px; }
+  .doc-scroll .doc-subject { margin-bottom: 12px; }
+  .doc-scroll .doc-head { padding-bottom: 12px; }
+  .doc-scroll .doc-body { padding-block: 14px; }
+  .reader .document-mode .tg-composer-wrap { padding-bottom: 12px; }
 }
 
 .doc-addr-btn {
@@ -2924,28 +3144,38 @@ fieldset {
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
-  color: var(--salt-text);
-  font-size: 12.5px;
-  font-weight: 480;
+  color: var(--salt-sub-text);
+  white-space: normal;
+  font-size: var(--text-control);
+  font-weight: 400;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
-.doc-addr-btn:hover {
+.doc-addr-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
 }
 
 .doc-otp {
-  margin: 12px 22px 0;
+  margin: 18px 0 0;
 }
 
 .doc-body {
-  padding: 14px 22px 16px;
+  padding: 20px 0;
+}
+
+[data-theme="dark"] .doc-body .light-paper {
+  padding: 12px 14px;
+}
+
+.doc-body .plain {
+  font-size: var(--text-reading);
+  line-height: 26px;
 }
 
 .doc-atts {
-  padding: 12px 22px 18px;
+  padding: 12px 0 18px;
   border-top: 1px solid var(--salt-divider);
 }
 
@@ -2954,7 +3184,7 @@ fieldset {
   position: absolute;
   left: 50%;
   bottom: 94px;
-  transform: translateX(-50%);
+  translate: -50% 0;
   z-index: 6;
   height: 30px;
   padding: 0 12px;
@@ -2967,13 +3197,13 @@ fieldset {
   gap: 5px;
 }
 
-.chat-new-pill:hover {
+.chat-new-pill:hover:not(:disabled) {
   background: var(--salt-primary-bg-hover);
 }
 
 /* Unified Elevated Composer Card & Context Strip */
 .tg-composer-card {
-  width: min(820px, 100%);
+  width: min(760px, 100%);
   margin: 0 auto;
   border-radius: 16px;
   background: var(--chat-dock-bg);
@@ -2983,9 +3213,20 @@ fieldset {
 }
 
 .tg-composer-card:focus-within {
-  box-shadow:
-    0 8px 26px rgba(33, 103, 218, 0.11),
-    0 0 0 1.5px var(--salt-highlight-ring);
+  box-shadow: 0 0 0 1px var(--salt-highlight), var(--focus-ring);
+}
+
+.document-mode .tg-composer-wrap {
+  padding-inline: clamp(20px, 5cqw, 44px);
+  padding-bottom: 22px;
+}
+
+.document-mode .tg-context-pill {
+  background: transparent;
+  color: var(--salt-sub-text);
+  font-weight: 500;
+  font-size: 12px;
+  padding-inline: 2px;
 }
 
 .tg-reply-context {
@@ -2997,7 +3238,7 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-sub-text);
 }
 
@@ -3020,7 +3261,7 @@ fieldset {
   border-radius: var(--salt-radius-pill);
   background: var(--salt-highlight-soft);
   color: var(--salt-highlight-text);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   font-weight: 600;
   max-width: 240px;
 }
@@ -3034,7 +3275,7 @@ fieldset {
   height: 24px;
   padding: 0 8px;
   border-radius: 7px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-sub-text);
   flex: none;
   gap: 4px;
@@ -3088,7 +3329,7 @@ fieldset {
 }
 
 .uncertain-copy strong {
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 .uncertain-copy small {
@@ -3097,6 +3338,7 @@ fieldset {
 }
 
 .chat-stream {
+  container: thread / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -3166,8 +3408,9 @@ fieldset {
 .chat-bubble {
   position: relative;
   width: fit-content;
-  max-width: min(74%, 520px);
-  padding: 9px 14px 10px;
+  min-width: 0;
+  max-width: min(78%, 580px);
+  padding: 8px 14px 12px;
   border-radius: 18px;
   display: flex;
   flex-direction: column;
@@ -3255,7 +3498,7 @@ fieldset {
 }
 
 .chat-bubble.out .bubble-att-row .muted {
-  color: rgba(255, 255, 255, 0.78);
+  color: white;
 }
 
 /* Borderless Floating Telegram-Style Emoji Messages */
@@ -3298,7 +3541,7 @@ fieldset {
 }
 
 .bubble-subject {
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--salt-text);
   line-height: 1.38;
@@ -3309,8 +3552,8 @@ fieldset {
 }
 
 .bubble-text {
-  font-size: 13.5px;
-  line-height: 1.54;
+  font-size: 14px;
+  line-height: 1.65;
   color: var(--salt-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3354,7 +3597,7 @@ fieldset {
   gap: 5px;
   margin-left: 12px;
   padding-right: 4px;
-  font-size: 10.5px;
+  font-size: var(--text-caption);
   line-height: 1;
   visibility: hidden;
   user-select: none;
@@ -3384,14 +3627,16 @@ fieldset {
 }
 
 .bubble-otp-label {
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   font-weight: 600;
   color: var(--salt-highlight-text);
   flex: none;
 }
 
 .bubble-otp-val {
-  font-size: 15.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--salt-text);
@@ -3400,13 +3645,13 @@ fieldset {
 
 .bubble-link-url {
   max-width: 260px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .bubble-mini-btn {
   height: 25px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   border-radius: 6px;
 }
 
@@ -3446,7 +3691,7 @@ fieldset {
 
 .bubble-att-info b {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .bubble-meta {
@@ -3454,7 +3699,7 @@ fieldset {
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: var(--text-caption);
   color: var(--salt-tertiary-text);
   line-height: 1;
   user-select: none;
@@ -3476,7 +3721,7 @@ fieldset {
   flex: none;
   padding: 1px 6px;
   border-radius: var(--salt-radius-pill);
-  font-size: 10.5px;
+  font-size: var(--text-caption);
   font-weight: 600;
   line-height: 1.45;
 }
@@ -3505,7 +3750,7 @@ fieldset {
   border-radius: 9px;
   background: rgba(15, 23, 42, 0.22);
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   line-height: 1.48;
   user-select: text;
   overflow-wrap: anywhere;
@@ -3524,7 +3769,7 @@ fieldset {
   border-radius: var(--salt-radius-pill);
   background: #d03830;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
 }
 
@@ -3533,18 +3778,18 @@ fieldset {
   border-radius: var(--salt-radius-pill);
   background: rgba(245, 158, 11, 0.25);
   color: #fef3c7;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
 .doc-send-alert {
-  margin: 12px 22px 0;
+  margin: 18px 0 0;
   padding: 10px 13px;
   border-radius: 10px;
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 .doc-send-alert .icon {
@@ -3598,7 +3843,7 @@ fieldset {
   background: var(--salt-warning-soft);
   border-bottom: 1px solid var(--salt-divider);
   color: var(--salt-warning);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   line-height: 1.45;
 }
 
@@ -3611,7 +3856,7 @@ fieldset {
   border-radius: 4px;
   background: var(--salt-highlight-soft);
   color: var(--salt-highlight-text);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -3635,6 +3880,23 @@ fieldset {
   transition: opacity 0.14s ease;
   align-self: center;
   flex: none;
+}
+
+/* Keep the action strip out of the text column in compact conversation panes. */
+@container thread (max-width: 560px) {
+  .chat-msg-row { position: relative; }
+  .chat-msg-row.in .chat-bubble { max-width: calc(100% - 48px); }
+  .chat-msg-row.out .chat-bubble { max-width: 88%; }
+  .bubble-hover-acts {
+    position: absolute;
+    z-index: 1;
+    top: -21px;
+    right: 0;
+  }
+  .chat-msg-row.out .bubble-hover-acts {
+    left: 0;
+    right: auto;
+  }
 }
 
 .chat-msg-row:hover .bubble-hover-acts,
@@ -3703,7 +3965,7 @@ fieldset {
   border: 0;
   background: transparent;
   color: var(--salt-text);
-  font-size: 13.5px;
+  font-size: var(--text-body);
   line-height: 1.5;
   resize: none;
 }
@@ -3767,7 +4029,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
   font-weight: 600;
   color: var(--salt-sub-text);
 }
@@ -3793,7 +4055,7 @@ fieldset {
 
 .att-info b {
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3813,7 +4075,7 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
   color: var(--salt-sub-text);
 }
 
@@ -3897,7 +4159,17 @@ fieldset {
 
 /* Compose Modal (Pure Neutral SaltUI) */
 .modal-compose {
-  width: min(620px, 100%);
+  min-height: 0;
+  width: min(690px, 100%);
+  overflow: auto;
+}
+
+.modal-compose > * {
+  flex: none;
+}
+
+.compose-editor:focus-within {
+  box-shadow: 0 0 0 1px var(--salt-highlight), 0 0 0 3px var(--salt-highlight-soft);
 }
 
 .compose-fields .salt-form-row {
@@ -3938,14 +4210,14 @@ fieldset {
 
 .compose-textarea {
   width: 100%;
-  min-height: 200px;
+  min-height: clamp(138px, 30dvh, 260px);
   max-height: 340px;
   padding: 12px 14px;
   border: 0;
   border-radius: calc(var(--salt-radius-card) - 2px);
   background: transparent;
   color: var(--salt-text);
-  font-size: 13.5px;
+  font-size: var(--text-body);
   line-height: 1.68;
   resize: vertical;
 }
@@ -4001,7 +4273,7 @@ fieldset {
 
 .compose-att-summary {
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .compose-foot {
@@ -4026,8 +4298,8 @@ fieldset {
   border-radius: var(--salt-radius-pill);
   background: var(--salt-sub-bg-hover);
   color: var(--salt-sub-text);
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: var(--text-caption);
+  font-weight: 600;
 }
 
 .sync-state-tag.good {
@@ -4043,7 +4315,7 @@ fieldset {
 .poll-pills .mini-pill {
   padding: 0 9px;
   height: 26px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 /* ==================== v1.0 Logo, Guide, Offline Cache & Updater ==================== */
@@ -4051,42 +4323,6 @@ fieldset {
   flex: none;
   display: block;
   border-radius: 22%;
-}
-
-.setup-header-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.guide-entry-row {
-  width: 100%;
-  justify-content: space-between;
-  padding: 11px 14px;
-  text-align: left;
-  font-weight: 500;
-  white-space: normal;
-}
-
-.guide-entry-row:hover:not(:disabled) {
-  background: var(--salt-sub-bg-hover);
-}
-
-.guide-entry-icon {
-  color: var(--salt-highlight-text);
-}
-
-.guide-entry-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.guide-entry-copy strong {
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .settings-guide-link {
@@ -4098,7 +4334,7 @@ fieldset {
 
 .modal-guide {
   width: min(680px, 100%);
-  max-height: min(740px, 88dvh);
+  max-height: min(740px, 88dvh, 100%);
 }
 
 .guide-title-copy {
@@ -4142,7 +4378,7 @@ fieldset {
   place-items: center;
   background: var(--salt-well);
   color: var(--salt-sub-text);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   font-weight: 650;
 }
 
@@ -4155,14 +4391,14 @@ fieldset {
 }
 
 .guide-step-copy strong {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
 .guide-step-copy small {
   color: var(--salt-sub-text);
   line-height: 1.6;
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 .guide-step-copy code {
@@ -4170,13 +4406,13 @@ fieldset {
   border-radius: 4px;
   background: var(--salt-well);
   color: var(--salt-text);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 .guide-link-btn,
 .guide-copy-btn {
-  height: 28px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 10px;
   font-size: 12px;
   color: var(--salt-sub-text);
   flex: none;
@@ -4201,7 +4437,7 @@ fieldset {
 }
 
 .guide-role-card p {
-  font-size: 12.5px;
+  font-size: var(--text-control);
   line-height: 1.58;
   flex: 1;
 }
@@ -4209,7 +4445,7 @@ fieldset {
 .guide-role-btn {
   width: 100%;
   height: 31px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
   justify-content: space-between;
   margin-top: 2px;
 }
@@ -4225,7 +4461,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 12.5px;
+  font-size: var(--text-control);
   color: var(--salt-sub-text);
 }
 
@@ -4290,7 +4526,7 @@ fieldset {
 .cache-banner button {
   height: 24px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
 
 /* Updater panel inside Settings */
@@ -4314,7 +4550,7 @@ fieldset {
 }
 
 .update-title {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   font-weight: 650;
   color: var(--salt-text);
 }
@@ -4325,7 +4561,7 @@ fieldset {
   background: var(--salt-chip-bg);
   color: var(--salt-sub-text);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .update-rel-btn {
@@ -4385,32 +4621,7 @@ fieldset {
   word-break: break-word;
 }
 
-/* v1.1+ UX: unread pill, 1-click inline row OTP copy, sender copy */
-.unread-filter-btn {
-  flex: none;
-  height: 21px;
-  padding: 0 7px;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--salt-sub-text);
-  font-size: 11.5px;
-  font-weight: 550;
-}
-
-.unread-filter-btn:hover {
-  background: var(--salt-sub-bg-hover);
-  box-shadow: none;
-  color: var(--salt-text);
-}
-
-.unread-filter-btn.active {
-  background: var(--salt-primary-bg);
-  box-shadow: none;
-  color: var(--salt-primary-fg);
-  font-weight: 600;
-}
-
+/* Inline verification code */
 .otp-chip-inline {
   display: inline-flex;
   align-items: center;
@@ -4421,15 +4632,20 @@ fieldset {
   background: var(--salt-highlight-soft);
   box-shadow: inset 0 0 0 1px rgba(53, 88, 138, 0.18);
   color: var(--salt-highlight-text);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
-.otp-chip-inline:hover {
+.otp-chip-inline:hover:not(:disabled) {
   background: var(--salt-primary-bg);
   box-shadow: var(--salt-shadow-primary);
   color: var(--salt-primary-fg);
+}
+
+.messages:focus-within .mail-row.selected .otp-chip-inline.copied {
+  background: #fff;
+  color: #067a47;
 }
 
 .otp-chip-inline.copied {
@@ -4449,7 +4665,7 @@ fieldset {
   box-shadow: none;
   color: var(--salt-sub-text);
   font-size: 12px;
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .sender-copy-btn:hover {
@@ -4481,25 +4697,42 @@ fieldset {
   color: var(--salt-danger);
 }
 
+.list-filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.list-filters .segments {
+  flex: 1;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.list-filters .seg-btn {
+  height: 24px;
+  font-size: 12px;
+}
+
 .sort-toggle-btn {
-  width: 24px;
-  height: 23px;
-  padding: 0;
+  height: 28px;
   flex: none;
-  border-radius: var(--salt-radius-pill);
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
+  font-size: 12px;
   color: var(--salt-sub-text);
 }
 
-.sort-toggle-btn:hover {
+.sort-toggle-btn:hover:not(:disabled) {
   background: var(--salt-sub-bg-hover);
   box-shadow: none;
   color: var(--salt-text);
 }
 
-.sort-toggle-btn.active {
-  background: var(--salt-highlight-soft);
+.sort-toggle-btn[aria-pressed="true"] {
   color: var(--salt-highlight-text);
 }
 
@@ -4668,8 +4901,8 @@ fieldset {
   border-radius: var(--salt-radius-pill);
   background: var(--salt-highlight-soft);
   color: var(--salt-highlight-text);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--text-caption);
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4679,6 +4912,13 @@ fieldset {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
+}
+
+@container (max-width: 318px) {
+  .batch-bar { gap: 3px; }
+  .batch-sel-btn { padding: 0 4px; gap: 4px; }
+  .batch-act-btn { padding: 0 6px; }
+  .batch-act-btn .icon { display: none; }
 }
 
 .ctx-menu {
@@ -4735,6 +4975,7 @@ fieldset {
 .overlay {
   position: fixed;
   inset: 40px 0 0;
+  grid-template-rows: minmax(0, 1fr);
   z-index: 40;
   padding: 20px;
   display: grid;
@@ -4776,7 +5017,7 @@ fieldset {
 
 .drawer-section-title {
   padding: 0 4px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   font-weight: 600;
   color: var(--salt-sub-text);
   letter-spacing: 0.02em;
@@ -4838,8 +5079,8 @@ fieldset {
   padding: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: var(--text-control);
+  font-weight: 600;
   text-align: left;
   white-space: normal;
   word-break: break-all;
@@ -4860,19 +5101,19 @@ fieldset {
 .mailbox-actions button {
   height: 26px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   border-radius: 6px;
 }
 
 .drawer-foot {
   margin-top: auto;
   padding: 8px 4px 2px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   color: var(--salt-tertiary-text);
   line-height: 1.5;
 }
 
-.modal {
+:where(.modal) {
   width: min(760px, 100%);
   max-height: 100%;
   padding: 20px 22px;
@@ -4964,59 +5205,38 @@ fieldset {
   color: var(--salt-danger);
 }
 
-/* Transitions: GPU-Composited SaltUI Silky Spring Motion Suite */
+/* Preserve text rasterization while panels move. */
 .page-enter-active {
-  transition:
-    opacity 0.28s var(--ease-spring),
-    transform 0.3s var(--ease-spring);
-  will-change: transform, opacity;
+  transition: opacity 0.15s ease-out;
 }
 
 .page-leave-active {
-  transition:
-    opacity 0.14s var(--ease-exit),
-    transform 0.14s var(--ease-exit);
-  will-change: transform, opacity;
+  transition: opacity 0.1s ease-in;
 }
 
-.page-enter-from {
-  opacity: 0;
-  transform: translate3d(0, 10px, 0) scale(0.99);
-}
-
+.page-enter-from,
 .page-leave-to {
   opacity: 0;
-  transform: translate3d(0, -4px, 0) scale(0.995);
 }
 
-.mail-enter {
-  animation: mail-in 0.24s var(--ease-spring) both;
-}
-
-@keyframes mail-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
+.mail-enter,
 .tab-pane-enter {
-  animation: tab-pane-in 0.22s var(--ease-spring) both;
+  animation: pane-in 0.16s var(--ease-spring);
 }
 
-@keyframes tab-pane-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 7px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+@keyframes pane-in {
+  from { opacity: 0.35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+.doc-card,
+.chat-feed {
+  animation: reader-in 0.14s ease-out;
+}
+
+@keyframes reader-in {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 
 .slide-down-enter-active {
@@ -5034,7 +5254,7 @@ fieldset {
 .slide-down-enter-from,
 .slide-down-leave-to {
   opacity: 0;
-  transform: translate3d(0, -6px, 0);
+  transform: translateY(-4px);
 }
 
 .drawer-enter-active {
@@ -5064,25 +5284,19 @@ fieldset {
 }
 
 .modal-enter-active {
-  transition: opacity 0.22s ease;
+  transition: opacity 0.18s ease-out;
 }
 
 .modal-leave-active {
-  transition: opacity 0.16s var(--ease-exit);
+  transition: opacity 0.12s ease-in;
 }
 
 .modal-enter-active .modal {
-  transition:
-    transform 0.3s var(--ease-spring),
-    opacity 0.22s ease;
-  will-change: transform, opacity;
+  transition: transform 0.18s var(--ease-spring);
 }
 
 .modal-leave-active .modal {
-  transition:
-    transform 0.16s var(--ease-exit),
-    opacity 0.15s var(--ease-exit);
-  will-change: transform, opacity;
+  transition: transform 0.12s var(--ease-exit);
 }
 
 .modal-enter-from,
@@ -5090,34 +5304,23 @@ fieldset {
   opacity: 0;
 }
 
-.modal-enter-from .modal {
-  opacity: 0;
-  transform: translate3d(0, 14px, 0) scale(0.955);
-}
-
-.modal-leave-to .modal {
-  opacity: 0;
-  transform: translate3d(0, 6px, 0) scale(0.975);
-}
+.modal-enter-from .modal { transform: translateY(6px); }
+.modal-leave-to .modal { transform: translateY(3px); }
 
 .pop-enter-active {
-  transition:
-    opacity 0.18s ease,
-    transform 0.24s var(--ease-spring);
-  will-change: transform, opacity;
+  transition: opacity 0.14s ease-out, transform 0.14s var(--ease-spring);
 }
 
 .pop-leave-active {
-  transition:
-    opacity 0.12s var(--ease-exit),
-    transform 0.14s var(--ease-exit);
+  transition: opacity 0.1s ease-in;
 }
 
 .pop-enter-from,
 .pop-leave-to {
   opacity: 0;
-  transform: translate3d(0, 6px, 0) scale(0.95);
 }
+
+.pop-enter-from { transform: translateY(3px); }
 
 .toast-enter-active {
   transition:
@@ -5134,7 +5337,7 @@ fieldset {
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translate3d(-50%, 12px, 0) scale(0.95);
+  transform: translate(-50%, 6px);
 }
 
 @media (max-width: 720px) {
@@ -5147,7 +5350,8 @@ fieldset {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -68,6 +68,7 @@ const readerWidth = ref(640);
 const forceLightPaper = ref(false);
 const copiedField = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
+const quickAccount = ref<HTMLSelectElement>();
 const chatScroll = ref<HTMLElement>();
 const docScroll = ref<HTMLElement>();
 const isNearBottom = ref(true);
@@ -81,11 +82,20 @@ let ro: ResizeObserver | null = null;
 function focusQuickReply() {
   if (!m.value || m.value.source !== "cloud") return;
   void nextTick(() => {
-    quickInput.value?.focus();
+    if (quickAccount.value && !replyContext.value?.account) quickAccount.value.focus();
+    else quickInput.value?.focus();
   });
 }
 
-defineExpose({ focusQuickReply });
+function blurQuickReply() {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  if (active !== quickInput.value && active !== quickAccount.value) return false;
+  active.blur();
+  return true;
+}
+
+defineExpose({ focusQuickReply, blurQuickReply });
 
 function flashCopied(tag: string) {
   copiedField.value = tag;
@@ -104,11 +114,11 @@ const peerAddress = computed(() => (m.value ? peerAddressOf(m.value) : ""));
 const peerName = computed(() => {
   const cur = m.value;
   if (!cur) return "";
+  if (!isOutgoingMail(cur)) return sender(cur);
   const incoming = conversationThread.value.find(
     (item) => item.direction === "in",
   );
   if (incoming) return sender(incoming.mail);
-  if (!isOutgoingMail(cur)) return sender(cur);
   const addr = peerAddress.value;
   const at = addr.indexOf("@");
   return at > 0 ? addr.slice(0, at) : addr || "收件人";
@@ -197,13 +207,21 @@ function isRichMail(mail: UnifiedMail): boolean {
   return simpleTextOf(mail).length > 520;
 }
 
-// Isolated single-message rich HTML emails (like receipts/newsletters) automatically render
-// top-aligned in Document View instead of sitting at the bottom of a chat canvas.
-const useDocView = computed(() => {
-  if (!m.value) return false;
-  if (s.readerMode === "single") return true;
-  return totalPeerCount.value <= 1 && isRichMail(m.value);
-});
+// Open standalone mail as a document. Keep the chosen view for threads.
+const useDocView = computed(
+  () => !!m.value && (s.readerMode === "single" || totalPeerCount.value <= 1),
+);
+
+function onModeKeydown(e: KeyboardEvent) {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  const group = e.currentTarget as HTMLElement;
+  if (e.key === "Home") setReaderMode("chat");
+  else if (e.key === "End") setReaderMode("single");
+  else setReaderMode(s.readerMode === "single" ? "chat" : "single");
+  void nextTick(() => group.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+}
 
 function simpleTextOf(mail: UnifiedMail): string {
   if (mail.text.trim()) return mail.text.trim();
@@ -321,6 +339,13 @@ const singleMailMeta = computed(() => {
     fromAddr: cur.senderAddress || "",
     toAddr: cur.recipient || cur.tempAddress || "",
     date: timeOf(cur, true),
+    displayDate: cur.date
+      ? new Date(cur.timestampMs).toLocaleString("zh-CN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          hour12: false,
+        })
+      : "时间未知",
     code: codeOf(cur),
     verifyLink: safeLink(cur.authLink, true),
     attachments: atts,
@@ -340,7 +365,8 @@ function scrollToBottom(behavior: ScrollBehavior = "smooth") {
   void nextTick(() => {
     const container = chatScroll.value;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({ top: container.scrollHeight, behavior: reduceMotion ? "auto" : behavior });
     isNearBottom.value = true;
   });
 }
@@ -708,28 +734,25 @@ onBeforeUnmount(() => {
 <template>
   <section ref="readerRef" class="reader">
     <div v-if="!m" key="empty" class="empty-state chat-stage mail-enter">
-      <div class="empty-emblem">
-        <Icon name="mail" :size="22" />
-      </div>
-      <h2>
-        {{
-          visible.length
-            ? "选择左侧邮件开始阅读或对话"
-            : "暂无可阅读的邮件"
-        }}
-      </h2>
+      <Icon class="empty-mail-icon" name="mail" :size="54" />
+      <h2>{{ visible.length ? "未选择邮件" : "暂无邮件" }}</h2>
       <p class="empty-hint">
-        {{
-          visible.length
-            ? "点击任意一封邮件查看正文、验证码或快速回复"
-            : "可点击顶部刷新按钮同步，或在左侧切换其他邮局视图"
-        }}
+        {{ visible.length ? "选择左侧的邮件以查看内容" : "刷新收件箱，或切换到其他邮箱" }}
       </p>
+      <div class="reader-shortcuts" aria-label="常用快捷键">
+        <span><kbd>Ctrl K</kbd> 搜索</span>
+        <span v-if="s.cfg.cloudMail"><kbd>Ctrl N</kbd> 写邮件</span>
+        <span v-else><kbd>Ctrl R</kbd> 刷新</span>
+      </div>
     </div>
 
-    <div v-else class="reader-shell">
+    <div v-else class="reader-shell" :class="{ 'document-mode': useDocView }">
       <header class="chat-header" :class="{ compact: isCompactHeader }">
-        <div class="chat-peer">
+        <div v-if="useDocView" class="doc-origin">
+          <Icon :name="m.source === 'temp' ? 'bolt' : 'inbox'" :size="16" />
+          <span class="truncate">{{ m.source === "temp" ? "临时邮箱" : s.cfg.cloudMail?.label || "主力邮局" }}</span>
+        </div>
+        <div v-else class="chat-peer">
           <span
             class="avatar avatar-chat"
             :style="avatarStyle(peerName, m.source === 'temp')"
@@ -771,19 +794,23 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="chat-head-acts">
+        <div class="chat-head-acts" role="group" aria-label="邮件操作">
           <div
             v-if="totalPeerCount > 1"
-            class="chat-mode-switch"
+            class="chat-mode-switch mini-pills sliding"
             role="tablist"
             aria-label="阅读视图"
+            :style="{ '--seg-idx': s.readerMode === 'chat' ? 0 : 1 }"
+            @keydown="onModeKeydown"
           >
+            <span class="seg-slider" aria-hidden="true" />
             <button
               type="button"
               role="tab"
-              class="chat-mode-btn"
+              class="chat-mode-btn mini-pill"
               :class="{ active: s.readerMode === 'chat' }"
               :aria-selected="s.readerMode === 'chat'"
+              :tabindex="s.readerMode === 'chat' ? 0 : -1"
               @click="setReaderMode('chat')"
             >
               对话
@@ -791,9 +818,10 @@ onBeforeUnmount(() => {
             <button
               type="button"
               role="tab"
-              class="chat-mode-btn"
+              class="chat-mode-btn mini-pill"
               :class="{ active: s.readerMode === 'single' }"
               :aria-selected="s.readerMode === 'single'"
+              :tabindex="s.readerMode === 'single' ? 0 : -1"
               @click="setReaderMode('single')"
             >
               单封
@@ -811,6 +839,16 @@ onBeforeUnmount(() => {
             <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="15" />
           </button>
 
+          <button
+            v-if="replyContext"
+            type="button"
+            class="icon-btn chat-head-btn"
+            aria-label="快速回复"
+            title="快速回复 (R)"
+            @click="focusQuickReply"
+          >
+            <Icon name="reply" :size="16" />
+          </button>
           <template v-if="!isCompactHeader">
             <button
               v-if="m.source === 'cloud'"
@@ -848,11 +886,11 @@ onBeforeUnmount(() => {
             </button>
 
             <button
-              v-if="m.unread"
               type="button"
               class="icon-btn chat-head-btn"
-              title="标为已读"
-              aria-label="标为已读"
+              :disabled="!m.unread"
+              :title="m.unread ? '标为已读' : '已读'"
+              :aria-label="m.unread ? '标为已读' : '已读'"
               @click="mark(m)"
             >
               <Icon name="check" :size="15" />
@@ -889,72 +927,82 @@ onBeforeUnmount(() => {
           ref="docScroll"
           class="doc-scroll scroll"
         >
-          <article class="doc-card">
+          <article :key="singleMailMeta.key" class="doc-card">
             <header class="doc-head">
-              <div class="doc-head-top">
-                <span
-                  class="source-chip"
-                  :class="{ temp: m.source === 'temp' }"
-                >
-                  {{ m.source === "cloud" ? "主力邮局" : "临时邮箱" }}
-                </span>
-                <time class="doc-date tabular">{{ singleMailMeta.date }}</time>
-              </div>
               <h1 class="doc-subject">{{ singleMailMeta.subject }}</h1>
-              <dl class="doc-meta-grid">
-                <div class="doc-meta-row">
-                  <dt>发件人</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      class="doc-addr-btn"
-                      :title="
-                        singleMailMeta.fromAddr
-                          ? `点击复制 ${singleMailMeta.fromAddr}`
-                          : undefined
-                      "
-                      @click="
-                        singleMailMeta.fromAddr &&
-                          copyField(singleMailMeta.fromAddr, 'doc-from')
-                      "
-                    >
-                      <span>
-                        {{ singleMailMeta.fromName }}
-                        <template
-                          v-if="
-                            singleMailMeta.fromAddr &&
-                            singleMailMeta.fromAddr !== singleMailMeta.fromName
-                          "
-                        >
-                          &lt;{{ singleMailMeta.fromAddr }}&gt;
-                        </template>
-                      </span>
-                      <Icon
-                        v-if="singleMailMeta.fromAddr"
-                        :name="copiedField === 'doc-from' ? 'check' : 'copy'"
-                        :size="11"
-                      />
-                    </button>
-                  </dd>
+              <div class="doc-envelope">
+                <span
+                  class="avatar"
+                  :style="avatarStyle(singleMailMeta.fromName, m.source === 'temp')"
+                  aria-hidden="true"
+                >
+                  {{ senderInitial(m) }}
+                </span>
+                <dl class="doc-meta-grid">
+                  <div class="doc-meta-row">
+                    <dt class="sr-only">发件人</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        class="doc-addr-btn"
+                        :class="{ copied: copiedField === 'doc-from' }"
+                        :title="
+                          singleMailMeta.fromAddr
+                            ? `点击复制 ${singleMailMeta.fromAddr}`
+                            : undefined
+                        "
+                        @click="
+                          singleMailMeta.fromAddr &&
+                            copyField(singleMailMeta.fromAddr, 'doc-from')
+                        "
+                      >
+                        <span>
+                          <strong>{{ singleMailMeta.fromName }}</strong>
+                          <template
+                            v-if="
+                              singleMailMeta.fromAddr &&
+                              singleMailMeta.fromAddr !== singleMailMeta.fromName
+                            "
+                          >
+                            &lt;{{ singleMailMeta.fromAddr }}&gt;
+                          </template>
+                        </span>
+                        <Icon
+                          v-if="singleMailMeta.fromAddr"
+                          :name="copiedField === 'doc-from' ? 'check' : 'copy'"
+                          :size="11"
+                        />
+                      </button>
+                    </dd>
+                  </div>
+                  <div v-if="singleMailMeta.toAddr" class="doc-meta-row">
+                    <dt>发送至</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        class="doc-addr-btn"
+                        :class="{ copied: copiedField === 'doc-to' }"
+                        :title="`点击复制 ${singleMailMeta.toAddr}`"
+                        @click="copyField(singleMailMeta.toAddr, 'doc-to')"
+                      >
+                        <span>{{ singleMailMeta.toAddr }}</span>
+                        <Icon
+                          :name="copiedField === 'doc-to' ? 'check' : 'copy'"
+                          :size="11"
+                        />
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+                <div class="doc-stamp">
+                  <time class="doc-date tabular" :title="singleMailMeta.date">
+                    {{ singleMailMeta.displayDate }}
+                  </time>
+                  <span v-if="isOutgoingMail(m) && !isSendFailed(m) && !isSendDelayed(m)">
+                    {{ sendStatusLabel(m) }}
+                  </span>
                 </div>
-                <div v-if="singleMailMeta.toAddr" class="doc-meta-row">
-                  <dt>收件人</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      class="doc-addr-btn"
-                      :title="`点击复制 ${singleMailMeta.toAddr}`"
-                      @click="copyField(singleMailMeta.toAddr, 'doc-to')"
-                    >
-                      <span>{{ singleMailMeta.toAddr }}</span>
-                      <Icon
-                        :name="copiedField === 'doc-to' ? 'check' : 'copy'"
-                        :size="11"
-                      />
-                    </button>
-                  </dd>
-                </div>
-              </dl>
+              </div>
             </header>
 
             <div
@@ -1050,7 +1098,6 @@ onBeforeUnmount(() => {
 
             <div class="doc-body">
               <MessageBody
-                :key="singleMailMeta.key"
                 :mail="m"
                 :force-light="forceLightPaper"
                 :embedded="true"
@@ -1213,6 +1260,7 @@ onBeforeUnmount(() => {
                       :mail="b.mail"
                       :force-light="forceLightPaper"
                       :embedded="true"
+                      compact
                       @shortcut="emit('shortcut', $event)"
                     />
                   </div>
@@ -1474,6 +1522,7 @@ onBeforeUnmount(() => {
                   </label>
                   <select
                     id="quick-account-pick"
+                    ref="quickAccount"
                     v-model="manualReplyAccountId"
                     class="tg-pick-select"
                   >
@@ -1495,7 +1544,7 @@ onBeforeUnmount(() => {
                     {{ replyContext.account?.email || "未确定账号" }}
                   </span>
                   <span
-                    v-if="replyContext.hasSubject"
+                    v-if="!useDocView && replyContext.hasSubject"
                     class="tg-context-subj truncate"
                     :title="replyContext.subjectDisplay"
                   >
@@ -1534,7 +1583,8 @@ onBeforeUnmount(() => {
                 rows="1"
                 class="tg-dock-input scroll"
                 :disabled="s.sending"
-                :placeholder="`回复 ${peerName}… (Ctrl+Enter 发送)`"
+                :placeholder="`回复 ${peerName}…`"
+                title="Ctrl+Enter 发送回复，Esc 返回列表"
                 @input="resizeQuickInput"
                 @keydown="onQuickKeydown"
               />

@@ -128,6 +128,7 @@ onBeforeUnmount(() => {
 <template>
   <aside
     class="nav-rail"
+    :inert="!s.sidebarOpen"
     :class="{ collapsed: !s.sidebarOpen, 'is-overlay': props.overlay }"
     aria-label="邮局导航"
   >
@@ -135,25 +136,26 @@ onBeforeUnmount(() => {
       <div v-if="s.cfg.cloudMail" class="rail-cta">
         <button
           type="button"
-          class="primary rail-compose-btn"
+          class="rail-compose-btn"
           title="撰写新邮件 (Ctrl+N)"
           @click="openCompose()"
         >
-          <Icon name="edit" :size="14" />
+          <Icon name="edit" :size="17" />
           <span>写邮件</span>
+          <kbd aria-hidden="true">Ctrl N</kbd>
         </button>
       </div>
 
       <div class="rail-scroll scroll">
-        <!-- Core Views -->
         <section class="rail-group">
+          <div class="rail-head"><span class="rail-title">邮箱</span></div>
           <button
             type="button"
             class="rail-item"
             :class="{ active: s.filter === 'all' }"
             @click="filter('all')"
           >
-            <Icon name="inbox" :size="15" />
+            <Icon name="inbox" :size="17" />
             <span class="rail-label">全部收件箱</span>
             <span v-if="unreadCounts.all > 0" class="rail-badge">
               {{ unreadCounts.all > 99 ? "99+" : unreadCounts.all }}
@@ -168,7 +170,7 @@ onBeforeUnmount(() => {
           >
             <Icon
               :name="s.filter === 'starred' ? 'star-filled' : 'star'"
-              :size="14"
+              :size="16"
               :style="{ color: 'var(--salt-star)' }"
             />
             <span class="rail-label">收藏夹</span>
@@ -184,7 +186,7 @@ onBeforeUnmount(() => {
             :class="{ active: s.filter === 'cloud' && s.kind === 1 }"
             @click="filter('cloud', null, '', 1)"
           >
-            <Icon name="send" :size="14" />
+            <Icon name="send" :size="16" />
             <span class="rail-label">已发送</span>
           </button>
         </section>
@@ -426,7 +428,7 @@ onBeforeUnmount(() => {
           class="rail-foot-btn"
           @click="openSettings(s.updateInfo?.hasUpdate ? 'about' : undefined)"
         >
-          <Icon name="settings" :size="14" />
+          <Icon name="settings" :size="16" />
           <span>设置</span>
           <i v-if="s.updateInfo?.hasUpdate" class="settings-nav-dot" />
         </button>

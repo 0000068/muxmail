@@ -1197,6 +1197,13 @@ describe("MuxMail stability & isolation regressions", () => {
     app.selectMail(a);
     app.toggleBatchMode();
     app.toggleCheckMail(mailFormat.keyOf(b));
+    // Navigating in batch mode must not open another message or act on the reader.
+    for (const key of ["ArrowDown", "ArrowUp", "j", "k", "s"]) {
+      appVue.keys(mkEvt(key));
+      assert.equal(s.selected, mailFormat.keyOf(a));
+      assert.equal(app.isStarred(a), false);
+      assert.deepEqual([...s.checkedKeys], [mailFormat.keyOf(b)]);
+    }
     appVue.keys(mkEvt("Delete"));
     assert.ok(s.confirm?.title.includes("批量删除选中的 1 封邮件"));
   });

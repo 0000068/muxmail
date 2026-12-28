@@ -14,15 +14,9 @@ const connectedCount = computed(
   <main class="welcome scroll">
     <section class="setup-sheet">
       <header class="setup-header">
-        <div class="row" style="gap: 12px">
-          <AppLogo :size="38" />
-          <div class="setup-header-copy">
-            <h1>连接到你的邮局</h1>
-            <p class="muted">
-              配置主力邮局或临时邮箱（可只连其一，随时在设置中增改）
-            </p>
-          </div>
-        </div>
+        <AppLogo :size="58" />
+        <h1>欢迎使用 MuxMail</h1>
+        <p class="muted">选择要连接的邮局，稍后可在设置中添加其他邮箱。</p>
       </header>
 
       <div
@@ -60,27 +54,7 @@ const connectedCount = computed(
         <ConnectionCard :source="s.onboardingTab" flat />
       </div>
 
-      <button
-        type="button"
-        class="salt-card guide-entry-row"
-        @click="openGuide('start')"
-      >
-        <span class="row" style="gap: 10px">
-          <Icon name="book" :size="16" class="guide-entry-icon" />
-          <span class="guide-entry-copy">
-            <strong>还没有自建域名邮局？</strong>
-            <small class="muted">
-              查看 3 分钟免费部署与上手指南（Cloudflare 零月费）
-            </small>
-          </span>
-        </span>
-        <Icon name="chevron-right" :size="15" class="muted" />
-      </button>
-
-      <footer class="setup-footer">
-        <small class="muted">
-          纯本地存储 · 零遥测 · 直连自建实例 · MIT 开源
-        </small>
+      <footer v-if="!s.cfg.needsOnboarding" class="setup-footer">
         <div class="row">
           <button
             v-if="
@@ -117,6 +91,12 @@ const connectedCount = computed(
           </button>
         </div>
       </footer>
+      <button type="button" class="ghost setup-guide" @click="openGuide('start')">
+        <Icon name="book" :size="15" />如何搭建自己的邮局？
+      </button>
+      <small class="setup-privacy muted">
+        <Icon name="lock" :size="12" /> 数据仅存本机 · 直连自建实例 · 零遥测
+      </small>
     </section>
   </main>
 </template>

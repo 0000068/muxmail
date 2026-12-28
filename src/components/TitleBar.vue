@@ -135,21 +135,31 @@ const statusTooltip = computed(() => {
 });
 </script>
 <template>
-  <header class="titlebar" data-tauri-drag-region>
+  <header
+    class="titlebar"
+    :class="{ 'rail-open': !s.onboarding && s.sidebarOpen }"
+    data-tauri-drag-region
+  >
+    <div class="titlebar-brand" data-tauri-drag-region>
+      <AppLogo :size="22" />
+      <strong>MuxMail</strong>
+    </div>
     <button
       v-if="!s.onboarding"
       class="titlebar-menu"
       :class="{ active: s.sidebarOpen }"
+      :aria-expanded="s.sidebarOpen"
       :title="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
       :aria-label="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
       @click="s.sidebarOpen = !s.sidebarOpen"
     >
-      <Icon name="sidebar" :size="15" />
+      <Icon name="sidebar" :size="17" />
     </button>
-    <div class="titlebar-brand" data-tauri-drag-region>
-      <AppLogo :size="18" />
-      <strong>MuxMail</strong>
-    </div>
+    <div
+      id="mail-search"
+      :inert="!!(s.settings || s.guide || s.confirm || s.boxDialog || (s.compose && !s.composeMinimized))"
+    />
+    <div class="titlebar-drag" data-tauri-drag-region />
     <button
       class="titlebar-led"
       :title="statusTooltip"
@@ -163,8 +173,8 @@ const statusTooltip = computed(() => {
           error: hasError,
         }"
       />
+      <span class="truncate">{{ status }}</span>
     </button>
-    <div class="titlebar-drag" data-tauri-drag-region />
     <div class="titlebar-tools">
       <button
         v-if="!s.onboarding"

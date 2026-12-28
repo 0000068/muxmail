@@ -10,6 +10,7 @@ const p = defineProps<{
   mail: UnifiedMail;
   forceLight?: boolean;
   embedded?: boolean;
+  compact?: boolean;
 }>();
 const emit = defineEmits<{ shortcut: [event: KeyboardEvent] }>();
 
@@ -34,7 +35,7 @@ const doc = computed(() =>
     (p.mail.source === "cloud" ? s.cfg.cloudMail : s.cfg.tempMail)?.url || "",
     once.value || !s.cfg.blockRemoteImages,
     useDarkSurface.value,
-    p.embedded,
+    p.compact,
   ),
 );
 

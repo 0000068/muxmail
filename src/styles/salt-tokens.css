@@ -1,14 +1,28 @@
-/*
- * MuxMail v1.9 · Flagship Desktop Design System
- * Light: Crisp Porcelain × Luminous Sky Mist × Telegram Cobalt (Apple Mail × Telegram macOS × Linear)
- * Dark:  Velvet Obsidian-Slate × Deep Sapphire (breathable matte contrast, zero harsh glare)
- */
+/* Shared surfaces and actions for both desktop themes. */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  /* 3-Column Architectural Surface Rhythm */
-  --salt-bg: #f2f4f8;
-  --salt-pane: #f2f4f8;
+  /* Prefer the platform UI family, with explicit Chinese fallbacks. */
+  --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
+    "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --text-caption: 12px;
+  --text-control: 13px;
+  --text-body: 14px;
+  --text-reading: 15px;
+  --rail-width: 214px;
+  --rail-bg: #e9f0fb;
+  --window-edge: #ffffffc9;
+  --toolbar: #f7f8fbe8;
+  --tool-surface: #ffffffc9;
+  --tool-shadow: 0 0 0 1px #17213412, 0 1px 3px #1721340b, inset 0 1px 0 #fffd;
+  --focus-ring: 0 0 0 3px var(--salt-highlight-ring);
+  --rail-surface: radial-gradient(ellipse 100% 55% at 0 48%, #d6e8ffc2, transparent 75%), linear-gradient(var(--rail-bg), #f0eef9 76%, #e6eef8);
+  --rail-selection: #3572c81f;
+  --mail-selection: #0663ce;
+  --setup-tint: #e0edff;
+  --salt-bg: #f4f5f7;
+  --salt-pane: #f4f5f7;
   --pane-list: #ffffff;
   --salt-canvas: #ffffff;
 
@@ -18,70 +32,69 @@
   --salt-sub-bg-hover: rgba(15, 23, 42, 0.045);
   --salt-subtle-btn: #ffffff;
   --salt-subtle-btn-hover: #f7f9fc;
+  --salt-thumb: #fff;
   --salt-well: rgba(15, 23, 42, 0.055);
   --salt-well-hover: rgba(15, 23, 42, 0.095);
-  --salt-input: #f2f4f8;
+  --salt-input: #f4f5f7;
   --salt-input-focus: #ffffff;
   --salt-popup: #ffffff;
   --salt-popup-solid: #ffffff;
   --salt-popup-border: rgba(15, 23, 42, 0.09);
-  --salt-modal-bg: #f6f8fc;
+  --salt-modal-bg: #f4f5f7;
   --salt-modal-card: #ffffff;
   --salt-glass: rgba(255, 255, 255, 0.86);
   --glass-bar-bg: rgba(255, 255, 255, 0.84);
-  --chat-fade-end: #e7edf6;
+  --chat-fade-end: #f6f7f9;
   --salt-scrim: rgba(15, 23, 42, 0.34);
 
-  /* Primary: Luminous Signature Telegram/Apple Cobalt (WCAG AA >= 5.0:1 vs #fff) */
-  --salt-primary-bg: linear-gradient(180deg, #2973e6 0%, #1d60cf 100%);
-  --salt-primary-bg-solid: #2167da;
-  --salt-primary-bg-hover: linear-gradient(180deg, #2167da 0%, #1753b8 100%);
-  --salt-primary-fg: #ffffff;
+  --salt-primary-bg: #0065d8;
+  --salt-primary-bg-solid: #0065d8;
+  --salt-primary-bg-hover: #0055ba;
+  --salt-primary-fg: #fff;
 
-  /* Unified Cobalt Accent */
-  --salt-highlight: #2167da;
-  --salt-highlight-hover: #1956bd;
-  --salt-highlight-text: #1a58c2;
-  --salt-highlight-soft: rgba(33, 103, 218, 0.1);
-  --salt-highlight-soft-hover: rgba(33, 103, 218, 0.16);
-  --salt-highlight-ring: rgba(33, 103, 218, 0.2);
-  --salt-selected: #eaf2ff;
-  --salt-selected-subtle: #f4f8ff;
+  --salt-highlight: #0072ee;
+  --salt-highlight-hover: #005cc5;
+  --salt-highlight-text: #0059bf;
+  --salt-highlight-soft: #0072ee18;
+  --salt-highlight-soft-hover: #0072ee26;
+  --salt-highlight-ring: #0072ee33;
+  --salt-selected: #e3efff;
+  --salt-selected-subtle: #f4f6ff;
 
-  /* Typography (WCAG AA >= 4.5:1 verified across surfaces) */
-  --salt-text: #111827;
-  --salt-sub-text: #4b5563;
-  --salt-tertiary-text: #5e6775;
+  /* Text on light surfaces */
+  --salt-text: #1b1c20;
+  --salt-sub-text: #444852;
+  --salt-tertiary-text: #585e69;
 
   /* Quiet Architectural Hairlines */
   --salt-stroke: rgba(15, 23, 42, 0.085);
   --salt-stroke-strong: rgba(15, 23, 42, 0.16);
-  --salt-divider: rgba(15, 23, 42, 0.075);
+  --salt-divider: rgba(15, 23, 42, 0.10);
 
   /* Refined Semantic Palette */
-  --salt-danger: #d03830;
+  --salt-danger: #b52c25;
   --salt-danger-soft: rgba(208, 56, 48, 0.1);
-  --salt-success: #16804b;
+  --salt-success: #106f40;
   --salt-success-soft: rgba(22, 128, 75, 0.12);
-  --salt-warning: #a8640e;
+  --salt-warning: #8b5100;
   --salt-warning-soft: rgba(168, 100, 14, 0.12);
   --salt-star: #d98c12;
   --salt-star-soft: rgba(217, 140, 18, 0.14);
-  --salt-temp: #0e8277;
+  --salt-temp: #066e65;
   --salt-temp-soft: rgba(14, 130, 119, 0.11);
   --salt-chip-bg: rgba(15, 23, 42, 0.055);
   --salt-chip-fg: #3e4756;
 
   /* Telegram Conversation Stage & Bubbles (Light) */
-  --chat-canvas: linear-gradient(180deg, #eff3f8 0%, #e7edf6 100%);
+  --chat-canvas: #f6f7f9;
   --chat-in-bg: #ffffff;
-  --chat-in-fg: #111827;
+  --chat-in-fg: #1b1c20;
   --chat-in-shadow:
     0 1px 2px rgba(15, 23, 42, 0.065),
     0 0 0 0.5px rgba(15, 23, 42, 0.055);
-  --chat-out-bg: linear-gradient(135deg, #2570e3 0%, #1b5ec9 100%);
+  --chat-out-bg: #0065d8;
   --chat-out-fg: #ffffff;
-  --chat-out-meta: rgba(255, 255, 255, 0.86);
+  --chat-out-meta: #fff;
   --chat-out-shadow:
     0 2px 6px rgba(27, 94, 201, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -104,14 +117,8 @@
   --salt-shadow-btn-hover:
     0 0 0 1px rgba(15, 23, 42, 0.15),
     0 2px 4px rgba(15, 23, 42, 0.06);
-  --salt-shadow-primary:
-    0 1px 2px rgba(24, 82, 180, 0.26),
-    0 4px 12px rgba(33, 103, 218, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --salt-shadow-primary-hover:
-    0 2px 4px rgba(24, 82, 180, 0.3),
-    0 6px 16px rgba(33, 103, 218, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --salt-shadow-primary: 0 2px 4px #0065cb26;
+  --salt-shadow-primary-hover: 0 3px 8px #0065cb33;
   --salt-shadow-stage: none;
   --salt-shadow-card:
     0 0 0 1px rgba(15, 23, 42, 0.075),
@@ -131,70 +138,78 @@
 
   /* Crisp Radii */
   --salt-radius-sm: 6px;
-  --salt-radius-btn: 9px;
+  --salt-radius-btn: 8px;
   --salt-radius-card: 12px;
   --salt-radius-modal: 16px;
   --salt-radius-pill: 999px;
 
   /* Motion */
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-bounce: cubic-bezier(0.22, 1.12, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  /* 3-Column Architectural Surface Rhythm (Velvet Obsidian-Slate) */
-  --salt-bg: #161920;
-  --salt-pane: #161920;
-  --pane-list: #1d2129;
-  --salt-canvas: #1d2129;
+  --rail-bg: #2b303a;
+  --window-edge: #ffffff12;
+  --toolbar: #26272bf2;
+  --tool-surface: #ffffff0d;
+  --tool-shadow: 0 0 0 1px #ffffff12, 0 1px 3px #0002, inset 0 1px 0 #ffffff0c;
+  --rail-surface: radial-gradient(ellipse 100% 55% at 0 48%, #30446977, transparent 76%), linear-gradient(var(--rail-bg), #2a2933 76%, #292e36);
+  --rail-selection: #80b6ff30;
+  --mail-selection: #095ec4;
+  --setup-tint: #20324b;
+  --salt-bg: #202124;
+  --salt-pane: #202124;
+  --pane-list: #1c1c1e;
+  --salt-canvas: #1c1c1e;
 
   /* Elevated surfaces & controls */
-  --salt-sub-bg: #252a34;
-  --salt-sub-bg-solid: #282e39;
+  --salt-sub-bg: #2c2c2e;
+  --salt-sub-bg-solid: #2c2c30;
   --salt-sub-bg-hover: rgba(255, 255, 255, 0.06);
-  --salt-subtle-btn: #272c37;
-  --salt-subtle-btn-hover: #303745;
+  --salt-subtle-btn: #343439;
+  --salt-subtle-btn-hover: #404046;
+  --salt-thumb: #505055;
   --salt-well: rgba(255, 255, 255, 0.065);
   --salt-well-hover: rgba(255, 255, 255, 0.11);
-  --salt-input: #242934;
-  --salt-input-focus: #2a303d;
-  --salt-popup: #262b36;
-  --salt-popup-solid: #262b36;
+  --salt-input: #ffffff14;
+  --salt-input-focus: #37373b;
+  --salt-popup: #303035;
+  --salt-popup-solid: #303035;
   --salt-popup-border: rgba(255, 255, 255, 0.1);
-  --salt-modal-bg: #1f242e;
-  --salt-modal-card: #282e3a;
+  --salt-modal-bg: #242426;
+  --salt-modal-card: #303034;
   --salt-glass: rgba(29, 33, 41, 0.86);
   --glass-bar-bg: rgba(29, 33, 41, 0.82);
-  --chat-fade-end: #101319;
+  --chat-fade-end: #19191c;
   --salt-scrim: rgba(7, 9, 13, 0.62);
 
   /* Primary: Refined Sapphire Cobalt */
-  --salt-primary-bg: linear-gradient(180deg, #3274dc 0%, #2661c2 100%);
-  --salt-primary-bg-solid: #2d6cd1;
-  --salt-primary-bg-hover: linear-gradient(180deg, #3d7ee5 0%, #2d6cd1 100%);
+  --salt-primary-bg: linear-gradient(180deg, #2566cd 0%, #1f5bb8 100%);
+  --salt-primary-bg-solid: #2861bd;
+  --salt-primary-bg-hover: linear-gradient(180deg, #2e6cd0 0%, #2861bd 100%);
   --salt-primary-fg: #ffffff;
 
   /* Luminous Sapphire Accent */
-  --salt-highlight: #5b96f2;
+  --salt-highlight: #5aabff;
   --salt-highlight-hover: #73a6f6;
-  --salt-highlight-text: #7fb0f8;
+  --salt-highlight-text: #8ac6ff;
   --salt-highlight-soft: rgba(91, 150, 242, 0.16);
   --salt-highlight-soft-hover: rgba(91, 150, 242, 0.24);
   --salt-highlight-ring: rgba(91, 150, 242, 0.26);
-  --salt-selected: #23334b;
-  --salt-selected-subtle: #202938;
+  --salt-selected: #223c5d;
+  --salt-selected-subtle: #202e42;
 
-  /* Typography (WCAG AA >= 4.5:1 verified across dark surfaces) */
-  --salt-text: #f1f5f9;
-  --salt-sub-text: #b7c2d2;
-  --salt-tertiary-text: #8f9db0;
+  /* Text on dark surfaces */
+  --salt-text: #f3f4f7;
+  --salt-sub-text: #d1d3da;
+  --salt-tertiary-text: #b4b8c3;
 
   /* Quiet Hairlines */
   --salt-stroke: rgba(255, 255, 255, 0.085);
   --salt-stroke-strong: rgba(255, 255, 255, 0.16);
-  --salt-divider: rgba(255, 255, 255, 0.072);
+  --salt-divider: rgba(255, 255, 255, 0.105);
 
   /* Refined Semantic Palette */
   --salt-danger: #f0837b;
@@ -211,15 +226,15 @@
   --salt-chip-fg: #d6deea;
 
   /* Telegram Conversation Stage & Bubbles (Dark) */
-  --chat-canvas: linear-gradient(180deg, #14171e 0%, #101319 100%);
-  --chat-in-bg: #222733;
-  --chat-in-fg: #f1f5f9;
+  --chat-canvas: #19191c;
+  --chat-in-bg: #2b2b2e;
+  --chat-in-fg: #f3f4f7;
   --chat-in-shadow:
     0 1px 3px rgba(0, 0, 0, 0.28),
     0 0 0 0.5px rgba(255, 255, 255, 0.075);
   --chat-out-bg: linear-gradient(135deg, #2862ba 0%, #1f51a0 100%);
   --chat-out-fg: #ffffff;
-  --chat-out-meta: rgba(255, 255, 255, 0.8);
+  --chat-out-meta: #f2f6ff;
   --chat-out-shadow:
     0 2px 8px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -227,7 +242,7 @@
   --chat-date-fg: #a7b4c7;
   --chat-date-border: rgba(255, 255, 255, 0.08);
   --chat-emoji-meta-bg: rgba(15, 20, 30, 0.72);
-  --chat-dock-bg: #222733;
+  --chat-dock-bg: #2b2b2e;
   --chat-dock-strip: #1d222d;
   --chat-dock-shadow:
     0 8px 26px rgba(0, 0, 0, 0.36),
@@ -276,8 +291,8 @@
   }
 
   [data-theme="dark"] {
-    --glass-bar-bg: #1d2129;
-    --salt-glass: #1d2129;
+    --glass-bar-bg: #1c1c1e;
+    --salt-glass: #1c1c1e;
     --chat-date-bg: #252b37;
     --chat-emoji-meta-bg: #0f172a;
   }

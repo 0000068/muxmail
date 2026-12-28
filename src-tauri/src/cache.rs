@@ -276,11 +276,13 @@ impl MailCache {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed = false;
         for m in &mut guard.mails {
-            if m.source == source && m.id == id && m.temp_address.as_deref() == temp_address {
-                if m.unread {
-                    m.unread = false;
-                    changed = true;
-                }
+            if m.source == source
+                && m.id == id
+                && m.temp_address.as_deref() == temp_address
+                && m.unread
+            {
+                m.unread = false;
+                changed = true;
             }
         }
         if changed {

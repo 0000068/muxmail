@@ -4,6 +4,8 @@ use std::{
     path::Path,
 };
 
+const MAX_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
+
 fn clean(raw: &str) -> String {
     let s: String = raw
         .chars()
@@ -40,6 +42,12 @@ pub async fn save(
     filename: &str,
     mut res: reqwest::Response,
 ) -> Result<String, String> {
+    if res
+        .content_length()
+        .is_some_and(|n| n > MAX_ATTACHMENT_BYTES)
+    {
+        return Err("附件体积超过 100 MB 安全上限，已中止下载".into());
+    }
     let name = clean(filename);
     let stem = Path::new(&name)
         .file_stem()
@@ -61,8 +69,13 @@ pub async fn save(
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.to_string()),
         };
+        let mut written: u64 = 0;
         let result = async {
             while let Some(chunk) = res.chunk().await.map_err(|_| "附件下载中断")? {
+                written = written.saturating_add(chunk.len() as u64);
+                if written > MAX_ATTACHMENT_BYTES {
+                    return Err("附件体积超过 100 MB 安全上限，已中止下载".to_string());
+                }
                 file.write_all(&chunk).map_err(|e| e.to_string())?;
             }
             file.sync_all().map_err(|e| e.to_string())
@@ -76,4 +89,20 @@ pub async fn save(
         return Ok(path.display().to_string());
     }
     Err("下载目录中同名文件过多".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn sanitizes_traversal_control_and_windows_reserved_names() {
+        assert_eq!(clean("../../etc/passwd"), "____etc_passwd");
+        assert_eq!(clean("CON"), "_CON");
+        assert_eq!(clean("nul.txt"), "_nul.txt");
+        assert_eq!(clean("COM1.pdf"), "_COM1.pdf");
+        assert_eq!(clean("LPT¹.dat"), "_LPT¹.dat");
+        assert_eq!(clean("  . .  "), "attachment");
+        assert_eq!(clean("report:2026?.pdf"), "report_2026_.pdf");
+    }
 }

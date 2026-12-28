@@ -6,6 +6,7 @@ use crate::{
 use reqwest::{Method, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::time::Duration;
 
 #[derive(Deserialize)]
 struct Envelope {
@@ -62,17 +63,30 @@ async fn api(
     query: &[(&str, String)],
     body: Option<Value>,
 ) -> Result<Value, String> {
+    api_with_timeout(http, c, method, path, query, body, None).await
+}
+
+async fn api_with_timeout(
+    http: &Http,
+    c: &Cloud,
+    method: Method,
+    path: &str,
+    query: &[(&str, String)],
+    body: Option<Value>,
+    timeout: Option<Duration>,
+) -> Result<Value, String> {
     if let Some(err) = c.token_field.decrypt_error() {
         return Err(format!("401：{err}"));
     }
     data(
-        http.send(
+        http.send_with_timeout(
             method,
             &c.info.url,
             path,
             Auth::Cloud(Some(c.token())),
             query,
             body,
+            timeout,
         )
         .await?,
     )
@@ -158,7 +172,7 @@ fn parse_mail_row(row: &Value, fallback_direction: MailDirection) -> Result<Unif
         html: string(row, "content"),
         code: string(row, "code"),
         auth_link: String::new(),
-        unread: row["unread"].as_i64() == Some(0),
+        unread: direction == MailDirection::Incoming && row["unread"].as_i64() == Some(0),
         date,
         timestamp_ms,
         attachments: items(row, "attList")
@@ -394,7 +408,16 @@ pub async fn send(http: &Http, c: &Cloud, input: SendInput) -> Result<UnifiedMai
         "attachments": encoded_atts,
     });
 
-    let value = api(http, c, Method::POST, "/api/email/send", &[], Some(body)).await?;
+    let value = api_with_timeout(
+        http,
+        c,
+        Method::POST,
+        "/api/email/send",
+        &[],
+        Some(body),
+        Some(Duration::from_secs(120)),
+    )
+    .await?;
     // cloud-mail may return an object or array depending on separate/normal mode.
     let row = if let Some(first) = value.as_array().and_then(|arr| arr.first()) {
         first
@@ -463,15 +486,17 @@ pub async fn attachment(http: &Http, c: &Cloud, key: &str) -> Result<Response, S
         return Err(format!("401：{err}"));
     }
     let auth = || Auth::Cloud(Some(c.token()));
+    let dl_timeout = Some(Duration::from_secs(300));
     if key.starts_with("attachments/") || key.starts_with("static/") {
         let r = http
-            .send(
+            .send_with_timeout(
                 Method::GET,
                 &c.info.url,
                 &format!("/{key}"),
                 auth(),
                 &[],
                 None,
+                dl_timeout,
             )
             .await?;
         if r.status() != StatusCode::NOT_FOUND {
@@ -479,13 +504,14 @@ pub async fn attachment(http: &Http, c: &Cloud, key: &str) -> Result<Response, S
         }
     }
     http::success(
-        http.send(
+        http.send_with_timeout(
             Method::GET,
             &c.info.url,
             &format!("/oss/{key}"),
             auth(),
             &[],
             None,
+            dl_timeout,
         )
         .await?,
     )
@@ -547,12 +573,14 @@ mod tests {
             "sendEmail": "me@example.org",
             "recipient": "[{\"address\":\"peer@example.com\"}]",
             "subject": "Reply",
+            "unread": 0,
             "status": 8,
             "message": "{\"message\":\"mailbox unavailable\"}",
             "createTime": "2026-12-02 05:31:00"
         });
         let m_out = parse_mail_row(&failed_sent, MailDirection::Incoming).unwrap();
         assert_eq!(m_out.direction, MailDirection::Outgoing);
+        assert!(!m_out.unread);
         assert_eq!(m_out.recipient, "peer@example.com");
         assert_eq!(m_out.send_status, Some(8));
         assert_eq!(m_out.send_error, "mailbox unavailable");

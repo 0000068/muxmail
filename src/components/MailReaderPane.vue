@@ -32,6 +32,7 @@ import {
   ownAddressOf,
   peerAddressOf,
   rawCloudOwner,
+  registerMenuDismisser,
   remove,
   s,
   selected as m,
@@ -566,7 +567,7 @@ function expandToCompose() {
   if (!ctx) return;
   openCompose({
     accountId: ctx.account?.accountId ?? null,
-    sendType: "reply",
+    sendType: ctx.replyEmailId ? "reply" : "",
     replyEmailId: ctx.replyEmailId,
     to: ctx.to,
     subject: ctx.subject,
@@ -592,7 +593,7 @@ async function submitQuickReply() {
   const res = await sendEmail({
     accountId: ctx.account.accountId,
     name: ctx.account.name?.trim() || "",
-    sendType: "reply",
+    sendType: ctx.replyEmailId ? "reply" : "",
     replyEmailId: ctx.replyEmailId,
     to: [ctx.to],
     cc: [],
@@ -677,8 +678,16 @@ function onDocDown(e: MouseEvent) {
   }
 }
 
+let stopMenuDismiss: (() => void) | undefined;
+
 onMounted(() => {
   document.addEventListener("mousedown", onDocDown);
+  stopMenuDismiss = registerMenuDismisser(() => {
+    const had = Boolean(headerMoreMenu.value || tempFooterMenu.value);
+    headerMoreMenu.value = null;
+    tempFooterMenu.value = null;
+    return had;
+  });
   if (readerRef.value && typeof ResizeObserver !== "undefined") {
     readerWidth.value = Math.round(readerRef.value.clientWidth);
     ro = new ResizeObserver((entries) => {
@@ -690,6 +699,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopMenuDismiss?.();
   document.removeEventListener("mousedown", onDocDown);
   ro?.disconnect();
   ro = null;
@@ -770,16 +780,20 @@ onBeforeUnmount(() => {
           >
             <button
               type="button"
+              role="tab"
               class="chat-mode-btn"
               :class="{ active: s.readerMode === 'chat' }"
+              :aria-selected="s.readerMode === 'chat'"
               @click="setReaderMode('chat')"
             >
               对话
             </button>
             <button
               type="button"
+              role="tab"
               class="chat-mode-btn"
               :class="{ active: s.readerMode === 'single' }"
+              :aria-selected="s.readerMode === 'single'"
               @click="setReaderMode('single')"
             >
               单封

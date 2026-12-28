@@ -37,6 +37,7 @@ import {
   peerAddressOf,
   prefs,
   refresh,
+  registerMenuDismisser,
   remove,
   searchHistory,
   selected as activeMail,
@@ -274,11 +275,20 @@ function onWinResize() {
   winW.value = window.innerWidth;
 }
 
+let stopMenuDismiss: (() => void) | undefined;
+
 onMounted(() => {
   document.addEventListener("mousedown", onDocDown);
   window.addEventListener("resize", onWinResize);
+  stopMenuDismiss = registerMenuDismisser(() => {
+    const had = Boolean(ctxMail.value || tempHeadMenu.value);
+    ctxMail.value = null;
+    tempHeadMenu.value = null;
+    return had;
+  });
 });
 onBeforeUnmount(() => {
+  stopMenuDismiss?.();
   document.removeEventListener("mousedown", onDocDown);
   window.removeEventListener("resize", onWinResize);
 });
@@ -840,7 +850,7 @@ async function finish() {
       </div>
 
       <button
-        v-if="s.more && s.filter !== 'temp'"
+        v-if="s.more && s.filter !== 'temp' && s.filter !== 'starred'"
         type="button"
         :disabled="s.loading"
         class="load-more"

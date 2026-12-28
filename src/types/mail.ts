@@ -49,6 +49,7 @@ export interface PublicConfig extends Preferences {
   secretsProtected: boolean;
   cloudDecryptError: string | null;
   tempDecryptError: string | null;
+  startupError?: string | null;
   cloudMail: CloudInfo | null;
   tempMail: TempInfo | null;
   cloudEpoch?: number;

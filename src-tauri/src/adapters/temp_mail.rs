@@ -44,18 +44,21 @@ enum Temp401 {
     ProbeFailed(String),
 }
 
-async fn classify_401(http: &Http, url: &str, password: &str, body: &str) -> Temp401 {
+fn is_site_password_401_body(body: &str) -> bool {
     if let Ok(val) = serde_json::from_str::<Value>(body) {
         if val["code"].as_str() == Some("AUTH_SITE_PASSWORD_INVALID") {
-            return Temp401::SitePassword;
+            return true;
         }
     }
     let lower = body.to_ascii_lowercase();
-    if lower.contains("auth_site_password_invalid")
+    lower.contains("auth_site_password_invalid")
         || lower.contains("custom auth")
         || lower.contains("x-custom-auth")
         || lower.contains("need auth")
-    {
+}
+
+async fn classify_401(http: &Http, url: &str, password: &str, body: &str) -> Temp401 {
+    if is_site_password_401_body(body) {
         return Temp401::SitePassword;
     }
     match probe(http, url, password).await {
@@ -339,4 +342,28 @@ pub async fn destroy(http: &Http, t: &Temp, address: &str) -> Result<(), String>
         };
     }
     http::success(res).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_site_password_401_body, mailbox};
+
+    #[test]
+    fn detects_site_password_401_bodies() {
+        assert!(is_site_password_401_body(
+            r#"{"code":"AUTH_SITE_PASSWORD_INVALID","message":"bad"}"#
+        ));
+        assert!(is_site_password_401_body("Need x-custom-auth header"));
+        assert!(!is_site_password_401_body("Invalid JWT token"));
+    }
+
+    #[test]
+    fn rejects_empty_address_or_jwt_in_mailbox_builder() {
+        assert!(mailbox("invalid".into(), "jwt".into(), 0).is_err());
+        assert!(mailbox("a@temp.test".into(), "  ".into(), 0).is_err());
+        let mb = mailbox("a@temp.test".into(), "tok".into(), 3).unwrap();
+        assert_eq!(mb.info.address, "a@temp.test");
+        assert_eq!(mb.info.send_balance, 3);
+        assert_eq!(mb.jwt(), "tok");
+    }
 }

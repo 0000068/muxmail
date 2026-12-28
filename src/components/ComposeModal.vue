@@ -288,6 +288,12 @@ async function submit() {
       s.compose!.lastSendError = msg;
       formError.value = msg;
     }
+  } else if (res.outcome === "error") {
+    if (stillSameDraft) {
+      const msg = res.error || "发送失败，请检查收件人或连接状态后重试";
+      s.compose!.lastSendError = msg;
+      formError.value = msg;
+    }
   }
 }
 

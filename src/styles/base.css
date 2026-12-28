@@ -1087,7 +1087,7 @@ fieldset {
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 45;
+  z-index: 35;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -4732,21 +4732,16 @@ fieldset {
 }
 
 /* ==================== Drawer & Modals (GPU-Composited Silky Motion) ==================== */
-.scrim,
 .overlay {
   position: fixed;
-  inset: 42px 0 0;
-  z-index: 30;
+  inset: 40px 0 0;
+  z-index: 40;
+  padding: 20px;
   display: grid;
   place-items: center;
   background: var(--salt-scrim);
-  will-change: opacity;
-}
-
-.overlay {
-  padding: 20px;
-  z-index: 40;
   backdrop-filter: blur(5px);
+  will-change: opacity;
 }
 
 .drawer {

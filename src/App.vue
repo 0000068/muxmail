@@ -5,8 +5,11 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api/ipc";
 import {
   action,
+  batchDelete,
+  checkedMails,
   confirmAction,
   confirmSecondaryAction,
+  dismissOpenMenus,
   exitBatchMode,
   filter,
   handleCacheWarning,
@@ -63,6 +66,7 @@ function keys(e: KeyboardEvent) {
   if (e.isComposing || e.altKey || e.metaKey) return;
   if (e.key === "Escape") {
     e.preventDefault();
+    if (dismissOpenMenus()) return;
     if (s.menu) s.menu = false;
     else if (s.confirm) s.confirm = null;
     else if (s.guide) s.guide = false;
@@ -72,7 +76,17 @@ function keys(e: KeyboardEvent) {
     else if (isNarrowViewport.value && s.sidebarOpen) s.sidebarOpen = false;
     else if (s.batchMode) exitBatchMode();
     else if (s.search) s.search = "";
-    else if (isTauri()) void action(api.hide);
+    else if (s.onboarding) return;
+    else {
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active?.closest?.("input,textarea,select,[contenteditable=true]")
+      ) {
+        active.blur();
+        return;
+      }
+      if (isTauri()) void action(api.hide);
+    }
     return;
   }
 
@@ -137,9 +151,16 @@ function keys(e: KeyboardEvent) {
     e.preventDefault();
     selectRelative(-1);
     list.value?.scrollSelectedIntoView();
-  } else if (e.key === "Delete" && selected.value) {
-    e.preventDefault();
-    remove(selected.value);
+  } else if (e.key === "Delete") {
+    if (s.batchMode) {
+      if (checkedMails.value.length) {
+        e.preventDefault();
+        batchDelete();
+      }
+    } else if (selected.value) {
+      e.preventDefault();
+      remove(selected.value);
+    }
   } else if (e.key === "m" && selected.value?.unread) {
     e.preventDefault();
     void mark(selected.value);

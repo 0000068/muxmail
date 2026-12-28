@@ -237,3 +237,29 @@ pub fn unprotect_b64(encoded: &str) -> Result<String, String> {
         Err("当前平台无法解密 Windows DPAPI 凭证，请重新连接邮局".into())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_b64_utf8, strip_legacy_prefix};
+
+    #[test]
+    fn decodes_base64_utf8_and_strips_legacy_prefix() {
+        assert_eq!(decode_b64_utf8("aGVsbG8=").unwrap(), "hello");
+        assert_eq!(decode_b64_utf8("  aGVs\nbG8g d29ybGQ= ").unwrap(), "hello world");
+        assert!(decode_b64_utf8("").is_err());
+        assert!(decode_b64_utf8("abc").is_err());
+        assert!(decode_b64_utf8("ab=c").is_err());
+        assert_eq!(strip_legacy_prefix("dpapi:abc"), Some("abc"));
+        assert_eq!(strip_legacy_prefix("plain"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_roundtrip_handles_ambiguous_prefix_plaintext() {
+        let secret = "dpapi:literal-password-123";
+        let blob = super::protect_plaintext(secret).unwrap();
+        assert!(!blob.is_empty());
+        assert_ne!(blob, secret);
+        assert_eq!(super::unprotect_b64(&blob).unwrap(), secret);
+    }
+}

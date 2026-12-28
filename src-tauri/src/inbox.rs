@@ -73,6 +73,14 @@ pub(crate) async fn temp_pages(
     site: &Temp,
     only_address: Option<&str>,
 ) -> (Vec<UnifiedMail>, Vec<(String, String)>, Vec<ServiceError>) {
+    temp_pages_for(http, site, |addr| only_address.is_none_or(|a| a == addr)).await
+}
+
+pub(crate) async fn temp_pages_for(
+    http: &Http,
+    site: &Temp,
+    allow_address: impl Fn(&str) -> bool,
+) -> (Vec<UnifiedMail>, Vec<(String, String)>, Vec<ServiceError>) {
     if let Some(err) = site.site_password_field.decrypt_error() {
         return (
             Vec::new(),
@@ -88,7 +96,7 @@ pub(crate) async fn temp_pages(
     let mut boxes: Vec<_> = site
         .mailboxes
         .iter()
-        .filter(|b| !b.info.invalid && only_address.map_or(true, |a| a == b.info.address))
+        .filter(|b| !b.info.invalid && allow_address(&b.info.address))
         .collect();
     boxes.sort_by_key(|b| std::cmp::Reverse(b.info.created_at));
     let mut site_auth_error: Option<String> = None;

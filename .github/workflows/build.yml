@@ -20,10 +20,13 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm ci
+      - run: npm audit --omit=dev
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -32,8 +35,10 @@ jobs:
         run: |
           ./scripts/check-assets.ps1
           node scripts/review-rust.mjs
-      - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Run Rust clippy and unit tests
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D clippy::correctness -D clippy::suspicious
+          cargo test --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build --bundles nsis,msi
         shell: bash
       - name: Collect both installers

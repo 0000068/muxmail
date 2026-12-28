@@ -239,6 +239,7 @@ export const s = reactive({
 
 const localRead = new Set<string>();
 const lastSelectedByScope: Record<string, string> = {};
+const menuDismissers = new Set<() => boolean>();
 let starredStore = loadStarredStore();
 let searchSeed: UnifiedMail[] = [];
 let generation = 0,
@@ -332,8 +333,58 @@ function withDirection(m: UnifiedMail, fallback: MailDirection): UnifiedMail {
   if (m.source === "temp") {
     return m.direction === "incoming" ? m : { ...m, direction: "incoming" };
   }
-  if (m.direction === "incoming" || m.direction === "outgoing") return m;
-  return { ...m, direction: fallback };
+  const dir: MailDirection =
+    m.direction === "incoming" || m.direction === "outgoing"
+      ? m.direction
+      : fallback;
+  const unread = dir === "outgoing" ? false : m.unread;
+  if (m.direction === dir && m.unread === unread) return m;
+  return { ...m, direction: dir, unread };
+}
+
+export function registerMenuDismisser(fn: () => boolean): () => void {
+  menuDismissers.add(fn);
+  return () => {
+    menuDismissers.delete(fn);
+  };
+}
+
+export function dismissOpenMenus(): boolean {
+  let closed = false;
+  for (const fn of menuDismissers) {
+    if (fn()) closed = true;
+  }
+  return closed;
+}
+
+function pruneStarredKeys(keys: Set<string>) {
+  if (!keys.size) return;
+  let changed = false;
+  for (const bucketKey of Object.keys(starredStore)) {
+    const prev = starredStore[bucketKey];
+    if (!prev?.length) continue;
+    const next = prev.filter((k) => !keys.has(k));
+    if (next.length !== prev.length) {
+      starredStore[bucketKey] = next;
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveStarredStore(starredStore);
+    syncStarredForOwner();
+  }
+}
+
+export function clearLocalStarredAndUiPrefs() {
+  starredStore = {};
+  saveStarredStore({});
+  s.starredKeys = [];
+  s.starredPool = [];
+  try {
+    localStorage.removeItem(READER_MODE_STORAGE_KEY);
+  } catch {
+    // Ignore storage issues.
+  }
 }
 
 function setMailReadLocally(targetKey: string, source: Source) {
@@ -516,6 +567,7 @@ export function openConnectTarget(src: Source) {
 
 export async function loadConfig() {
   s.cfg = await api.config();
+  s.startupError = s.cfg.startupError || "";
   syncStarredForOwner();
 }
 
@@ -742,9 +794,6 @@ export async function connectionChanged() {
     s.menu = false;
     s.compose = null;
     s.composeMinimized = false;
-    starredStore = {};
-    saveStarredStore({});
-    s.starredKeys = [];
   } else if (!s.onboarding) await refresh();
 }
 
@@ -1449,7 +1498,7 @@ watch(
   () => selected.value,
   (mail) => {
     clearTimeout(autoReadTimer);
-    if (!mail || !mail.unread || !isTauri()) return;
+    if (!mail || !mail.unread || isOutgoingMail(mail) || !isTauri()) return;
     const targetKey = keyOf(mail);
     const guard = captureSourceGuard();
     autoReadTimer = setTimeout(() => {
@@ -1521,6 +1570,8 @@ function applyScopeState(
   s.menu = false;
   s.batchMode = false;
   s.checkedKeys = [];
+  s.serverSearch = "";
+  searchSeed = [];
   s.filter = f;
   s.account = f === "cloud" && kind === 0 ? account : null;
   s.address = f === "temp" ? address : "";
@@ -1591,7 +1642,7 @@ export function changeListScope() {
 watch(
   () => s.search,
   (q) => {
-    if (!q && s.serverSearch) {
+    if (s.serverSearch && q.trim() !== s.serverSearch) {
       s.serverSearch = "";
       searchSeed = [];
       void refresh();
@@ -2123,7 +2174,16 @@ export function remove(m: UnifiedMail) {
     const targetKey = keyOf(m);
     const list = visible.value;
     const idx = list.findIndex((row) => keyOf(row) === targetKey);
-    const nextRow = list[idx + 1] ?? list[idx - 1] ?? null;
+    const threadFallback =
+      idx === -1
+        ? conversationThread.value
+            .map((item) => item.mail)
+            .find((row) => keyOf(row) !== targetKey) ?? null
+        : null;
+    const nextRow =
+      idx !== -1
+        ? list[idx + 1] ?? list[idx - 1] ?? null
+        : threadFallback ?? list[0] ?? null;
     const { owner, epoch } = sourceIdentity(m.source, guard);
     await api.delete(m.source, m.id, m.tempAddress, owner, epoch);
     if (!isSourceGuardValid(guard, m.source)) return;
@@ -2133,6 +2193,7 @@ export function remove(m: UnifiedMail) {
     s.sentPool = s.sentPool.filter((row) => keyOf(row) !== targetKey);
     s.starredPool = s.starredPool.filter((row) => keyOf(row) !== targetKey);
     s.checkedKeys = s.checkedKeys.filter((k) => k !== targetKey);
+    pruneStarredKeys(new Set([targetKey]));
     if (s.activeMail && keyOf(s.activeMail) === targetKey) {
       selectMail(nextRow);
     } else if (s.selected === targetKey) {
@@ -2304,6 +2365,7 @@ export function batchDelete() {
           s.starredPool = s.starredPool.filter(
             (r) => !validRemoved.has(keyOf(r)),
           );
+          pruneStarredKeys(validRemoved);
           if (
             validRemoved.has(s.selected) ||
             (s.activeMail && validRemoved.has(keyOf(s.activeMail)))

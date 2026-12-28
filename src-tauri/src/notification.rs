@@ -165,14 +165,9 @@ impl Notifier {
         }
     }
 
-    /// Filter out previously seen mails, update tray tooltip, and fire deduplicated OS Toast.
-    pub fn dispatch(
-        &self,
-        app: &AppHandle,
-        dnd: bool,
-        show_details: bool,
-        incoming: &[UnifiedMail],
-    ) -> Vec<UnifiedMail> {
+    /// Deduplicates `incoming` against `SeenRing` and updates `unread_keys` without touching
+    /// OS UI / tray APIs, safe to invoke while holding `Store`'s mutex for atomic epoch checks.
+    pub fn record_fresh(&self, incoming: &[UnifiedMail]) -> (Vec<UnifiedMail>, usize) {
         let mut fresh = Vec::new();
         {
             let mut ring = self.seen.lock().unwrap_or_else(|e| e.into_inner());
@@ -182,10 +177,6 @@ impl Notifier {
                 }
             }
         }
-        if fresh.is_empty() {
-            return fresh;
-        }
-
         let unread = {
             let mut set = self.unread_keys.lock().unwrap_or_else(|e| e.into_inner());
             for m in fresh.iter().filter(|m| m.unread) {
@@ -193,10 +184,25 @@ impl Notifier {
             }
             set.len()
         };
+        (fresh, unread)
+    }
+
+    /// Updates tray tooltip and fires deduplicated OS Toast outside any `Store` lock.
+    pub fn notify_fresh(
+        &self,
+        app: &AppHandle,
+        dnd: bool,
+        show_details: bool,
+        fresh: &[UnifiedMail],
+        unread: usize,
+    ) {
+        if fresh.is_empty() {
+            return;
+        }
         tray::update_tooltip(app, unread);
 
         if dnd || tray::is_focused_visible(app) {
-            return fresh;
+            return;
         }
 
         if !show_details {
@@ -211,7 +217,7 @@ impl Notifier {
             let title = format!("MuxMail · {scope}");
             let body = format!("收到 {} 封新邮件，点击查看详情", fresh.len());
             let _ = app.notification().builder().title(title).body(body).show();
-            return fresh;
+            return;
         }
 
         if fresh.len() >= 3 {
@@ -228,7 +234,7 @@ impl Notifier {
             );
             let _ = app.notification().builder().title(title).body(body).show();
         } else {
-            for m in &fresh {
+            for m in fresh {
                 let tag = match m.source {
                     Source::Cloud => "主力邮局",
                     Source::Temp => "临时邮箱",
@@ -247,8 +253,6 @@ impl Notifier {
                 let _ = app.notification().builder().title(title).body(body).show();
             }
         }
-
-        fresh
     }
 }
 

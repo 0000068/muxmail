@@ -8,9 +8,9 @@ foreach ($file in 'src-tauri/tauri.conf.json', 'src-tauri/capabilities/main.json
 }
 
 $privateDomain = ('0' * 5) + '68' + '.xyz'
-$sources = @(Get-ChildItem src,src-tauri/src -File -Recurse) + @(Get-Item src-tauri/tauri.conf.json,index.html)
+$sources = @(Get-ChildItem src,src-tauri/src,tests,.github,scripts -File -Recurse | Where-Object { $_.Name -ne 'check-assets.ps1' }) + @(Get-Item src-tauri/tauri.conf.json,index.html,README.md,README.en.md)
 if ($sources | Select-String -SimpleMatch $privateDomain -Encoding UTF8) { throw 'Private domain in source' }
-Write-Output 'Privacy OK  no private domain in app sources'
+Write-Output 'Privacy OK  no private domain in app sources, docs, tests, or CI'
 
 $expected = @{ '32x32.png' = 32; '128x128.png' = 128; '128x128@2x.png' = 256; 'icon.png' = 256 }
 $dir = 'src-tauri/icons'

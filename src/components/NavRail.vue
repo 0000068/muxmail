@@ -10,6 +10,7 @@ import {
   open,
   openCompose,
   openSettings,
+  registerMenuDismisser,
   s,
   starredCount,
   unreadCounts,
@@ -109,8 +110,20 @@ function onDocDown(e: MouseEvent) {
   }
 }
 
-onMounted(() => document.addEventListener("mousedown", onDocDown));
-onBeforeUnmount(() => document.removeEventListener("mousedown", onDocDown));
+let stopMenuDismiss: (() => void) | undefined;
+
+onMounted(() => {
+  document.addEventListener("mousedown", onDocDown);
+  stopMenuDismiss = registerMenuDismisser(() => {
+    if (!ctxBox.value) return false;
+    ctxBox.value = null;
+    return true;
+  });
+});
+onBeforeUnmount(() => {
+  stopMenuDismiss?.();
+  document.removeEventListener("mousedown", onDocDown);
+});
 </script>
 <template>
   <aside

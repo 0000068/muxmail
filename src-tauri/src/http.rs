@@ -120,7 +120,18 @@ fn parse_imf_fixdate_epoch(raw: &str) -> Option<u64> {
     let hour: u64 = tparts.next()?.parse().ok()?;
     let min: u64 = tparts.next()?.parse().ok()?;
     let sec: u64 = tparts.next()?.parse().ok()?;
-    if !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 || year < 1970 {
+    if !(1970..=9999).contains(&year) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=max_day).contains(&day) {
         return None;
     }
     // Howard Hinnant civil-from-days inverse algorithm (days since 1970-01-01).
@@ -130,11 +141,13 @@ fn parse_imf_fixdate_epoch(raw: &str) -> Option<u64> {
     let m = month;
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe as i64 - 719_468;
+    let days = era.checked_mul(146_097)?.checked_add(doe as i64)?.checked_sub(719_468)?;
     if days < 0 {
         return None;
     }
-    Some((days as u64) * 86_400 + hour * 3600 + min * 60 + sec)
+    (days as u64)
+        .checked_mul(86_400)?
+        .checked_add(hour * 3600 + min * 60 + sec)
 }
 
 #[derive(Clone, Copy)]
@@ -242,6 +255,21 @@ impl Http {
         query: &[(&str, String)],
         body: Option<Value>,
     ) -> Result<Response, String> {
+        self.send_with_timeout(method, base, path, auth, query, body, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_with_timeout(
+        &self,
+        method: Method,
+        base: &str,
+        path: &str,
+        auth: Auth<'_>,
+        query: &[(&str, String)],
+        body: Option<Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Response, String> {
         let slot = match auth {
             Auth::Cloud(_) => RateSlot::Cloud,
             Auth::Temp(_, _) => RateSlot::Temp,
@@ -254,6 +282,9 @@ impl Http {
         }
         let url = build_allowed_url(base, path)?;
         let mut r = self.client.request(method, url).query(query);
+        if let Some(t) = timeout {
+            r = r.timeout(t);
+        }
         match auth {
             Auth::Cloud(token) => {
                 r = r.header("accept-language", "zh");
@@ -346,7 +377,7 @@ pub async fn json<T: DeserializeOwned>(res: Response) -> Result<T, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_allowed_url, build_allowed_wss_url, normalize_https_origin,
+        build_allowed_url, build_allowed_wss_url, normalize_https_origin, parse_imf_fixdate_epoch,
         parse_retry_after_header, Http, RateSlot,
     };
 
@@ -392,6 +423,22 @@ mod tests {
         assert_eq!(parse_retry_after_header("45"), Some(45));
         assert_eq!(parse_retry_after_header("999"), Some(300));
         assert_eq!(parse_retry_after_header("not-a-date"), None);
+        assert_eq!(
+            parse_imf_fixdate_epoch("Wed, 02 Dec 2026 05:30:00 GMT"),
+            Some(1_796_189_400)
+        );
+        assert_eq!(
+            parse_imf_fixdate_epoch("Fri, 29 Feb 2025 00:00:00 GMT"),
+            None
+        );
+        assert_eq!(
+            parse_imf_fixdate_epoch("Wed, 02 Dec 999999999999999 05:30:00 GMT"),
+            None
+        );
+        assert_eq!(
+            parse_imf_fixdate_epoch("Wed, 02 Dec 1969 05:30:00 GMT"),
+            None
+        );
 
         let http = Http::new().unwrap();
         assert_eq!(http.remaining_backoff_secs(RateSlot::Cloud), None);

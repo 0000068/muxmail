@@ -55,11 +55,9 @@ pub fn save_preferences(
         res.map_err(|_| "无法更新系统开机自启动设置".to_string())?;
     }
 
-    if temp_session_only_cache && !prev.temp_session_only_cache {
-        cache.prune_source(Source::Temp)?;
-    }
-
-    store.update(|c| {
+    let update_res = store.update(|c| {
+        let turning_on_session_only =
+            temp_session_only_cache && !c.prefs.temp_session_only_cache;
         c.prefs = Preferences {
             theme,
             close_to_tray,
@@ -72,8 +70,22 @@ pub fn save_preferences(
             show_notification_details,
             temp_session_only_cache,
         };
+        if turning_on_session_only {
+            cache.prune_source(Source::Temp)?;
+        }
         Ok(())
-    })?;
+    });
+    if let Err(err) = update_res {
+        if autostart != prev.autostart {
+            let manager = app.autolaunch();
+            let _ = if prev.autostart {
+                manager.enable()
+            } else {
+                manager.disable()
+            };
+        }
+        return Err(err);
+    }
 
     if global_shortcut_enabled != prev.global_shortcut_enabled {
         crate::apply_global_shortcut(&app, global_shortcut_enabled, &sync, dnd);
@@ -99,9 +111,7 @@ pub async fn test_and_connect_cloud_mail(
     email: String,
     password: String,
 ) -> Reply<Vec<cloud_mail::Account>> {
-    let prev_cfg = store.read();
-    let epoch = prev_cfg.cloud_epoch;
-    let prev_owner = prev_cfg.cloud_owner();
+    let epoch = store.read().cloud_epoch;
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
     http.clear_backoff(RateSlot::Cloud);
     let token = cloud_mail::login(&http, &url, email.trim(), &password).await?;
@@ -114,17 +124,18 @@ pub async fn test_and_connect_cloud_mail(
         token_field: SecretField::from_plain(token),
     };
     let accounts = cloud_mail::accounts(&http, &cloud).await?;
-    let next_owner = store.update(|s| {
+    store.update(|s| {
         if s.cloud_epoch != epoch {
             return Err(CHANGED.into());
         }
+        let prev_owner = s.cloud_owner();
         s.cloud_mail = Some(cloud);
         s.cloud_epoch += 1;
-        Ok(s.cloud_owner())
+        if prev_owner != s.cloud_owner() {
+            cache.prune_source(Source::Cloud)?;
+        }
+        Ok(())
     })?;
-    if prev_owner != next_owner {
-        cache.prune_source(Source::Cloud)?;
-    }
     sync.wake();
     Ok(accounts)
 }
@@ -138,8 +149,8 @@ pub fn disconnect_cloud_mail(
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
-    cache.prune_source(Source::Cloud)?;
     store.update(|s| {
+        cache.prune_source(Source::Cloud)?;
         s.cloud_mail = None;
         s.cloud_epoch += 1;
         Ok(())
@@ -161,16 +172,15 @@ pub async fn test_and_connect_temp_mail(
     label: String,
     site_password: String,
 ) -> Reply<Capabilities> {
-    let prev_cfg = store.read();
-    let epoch = prev_cfg.temp_epoch;
-    let prev_owner = prev_cfg.temp_owner();
+    let epoch = store.read().temp_epoch;
     let url = normalize_https_origin(&url)?.origin().ascii_serialization();
     http.clear_backoff(RateSlot::Temp);
     let caps = temp_mail::probe(&http, &url, &site_password).await?;
-    let next_owner = store.update(|s| {
+    store.update(|s| {
         if s.temp_epoch != epoch {
             return Err(CHANGED.into());
         }
+        let prev_owner = s.temp_owner();
         let mut mailboxes = s
             .temp_mail
             .take()
@@ -192,11 +202,12 @@ pub async fn test_and_connect_temp_mail(
             mailboxes,
         });
         s.temp_epoch += 1;
-        Ok(s.temp_owner())
+        if prev_owner != s.temp_owner() {
+            cache.prune_source(Source::Temp)?;
+        }
+        Ok(())
     })?;
-    if prev_owner != next_owner {
-        cache.prune_source(Source::Temp)?;
-    }
+    sync.clear_temp_ready();
     sync.wake();
     Ok(caps)
 }
@@ -210,14 +221,15 @@ pub fn disconnect_temp_mail(
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
-    cache.prune_source(Source::Temp)?;
     store.update(|s| {
+        cache.prune_source(Source::Temp)?;
         s.temp_mail = None;
         s.temp_epoch += 1;
         Ok(())
     })?;
     http.clear_backoff(RateSlot::Temp);
     notifier.clear_source(&app, Source::Temp);
+    sync.clear_temp_ready();
     sync.wake();
     Ok(())
 }
@@ -231,9 +243,8 @@ pub fn clear_all_local_data(
     sync: State<'_, SyncHandle>,
     cache: State<'_, MailCache>,
 ) -> Reply<()> {
-    cache.clear()?;
-    let _ = app.autolaunch().disable();
-    store.update(|s| {
+    store.reset_all(|s| {
+        cache.clear()?;
         *s = AppConfig {
             cloud_epoch: s.cloud_epoch + 1,
             temp_epoch: s.temp_epoch + 1,
@@ -241,12 +252,14 @@ pub fn clear_all_local_data(
         };
         Ok(())
     })?;
+    let _ = app.autolaunch().disable();
     http.clear_backoff(RateSlot::Cloud);
     http.clear_backoff(RateSlot::Temp);
     tray::set_dnd_checked(&app, false);
     crate::apply_global_shortcut(&app, true, &sync, false);
     let _ = app.emit("app:dnd", false);
     notifier.clear(&app);
+    sync.clear_temp_ready();
     sync.wake();
     Ok(())
 }
@@ -372,6 +385,21 @@ pub async fn fetch_unified_inbox(
             &out.mails,
             is_primary_inbox && cloud_err.is_none(),
         );
+        if is_primary_inbox && cloud_err.is_none() {
+            let primary_acc = out
+                .cloud_accounts
+                .first()
+                .map(|a| a.account_id)
+                .unwrap_or(0);
+            let max_id = out
+                .mails
+                .iter()
+                .filter(|m| m.source == Source::Cloud)
+                .map(|m| m.id)
+                .max()
+                .unwrap_or(0);
+            sync.record_cloud_seed(fetched.cloud_epoch, primary_acc, max_id);
+        }
     } else if !cloud_connected {
         notifier.clear_source(&app, Source::Cloud);
     }
@@ -382,6 +410,28 @@ pub async fn fetch_unified_inbox(
             &out.mails,
             is_primary_inbox && temp_err.is_none(),
         );
+        let has_site_temp_err = out
+            .errors
+            .iter()
+            .any(|e| e.source == Source::Temp && e.address.is_none());
+        if !has_site_temp_err {
+            let ok_temp_addrs: Vec<String> = fetched
+                .polled_temp_jwts
+                .keys()
+                .filter(|addr| {
+                    out.temp_mailboxes
+                        .iter()
+                        .any(|b| &b.address == *addr && !b.invalid)
+                        && !out.errors.iter().any(|e| {
+                            e.source == Source::Temp && e.address.as_deref() == Some(addr.as_str())
+                        })
+                })
+                .cloned()
+                .collect();
+            if !ok_temp_addrs.is_empty() {
+                sync.mark_temp_addresses_ready(fetched.temp_epoch, ok_temp_addrs);
+            }
+        }
     } else if !temp_connected {
         notifier.clear_source(&app, Source::Temp);
     }
@@ -461,6 +511,9 @@ pub async fn create_temp_mailbox(
     )
     .await?;
     let info = vault(&store, c.temp_epoch, b)?;
+    // Newly created mailboxes start empty; mark ready immediately so their very first
+    // incoming OTP email is dispatched right away rather than swallowed as a seed baseline.
+    sync.mark_temp_address_ready(c.temp_epoch, &info.address);
     sync.wake();
     app.clipboard()
         .write_text(info.address.clone())
@@ -478,6 +531,8 @@ pub async fn import_temp_mailbox(
     let c = store.read();
     let b = temp_mail::import(&http, temp(&c)?, jwt.trim().into()).await?;
     let info = vault(&store, c.temp_epoch, b)?;
+    // Imported mailboxes may already contain historical mails; keep unseeded until first baseline sync.
+    sync.forget_temp_address(&info.address);
     sync.wake();
     Ok(info)
 }
@@ -517,6 +572,7 @@ pub async fn delete_temp_mailbox(
         Ok(())
     })?;
     notifier.forget_temp_address(&app, &address);
+    sync.forget_temp_address(&address);
     sync.wake();
     Ok(())
 }

@@ -106,7 +106,7 @@ pub fn run() {
         })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
-            let store = config::Store::open(config_dir.clone())?;
+            let store = config::Store::open_recovering(config_dir.clone());
             let prefs = store.read().prefs;
             app.manage(store);
             app.manage(cache::MailCache::open(config_dir));

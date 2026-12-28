@@ -8,6 +8,7 @@ import {
   action,
   ask,
   checkUpdate,
+  clearLocalStarredAndUiPrefs,
   clearMailCache,
   connectionChanged,
   installUpdate,
@@ -152,6 +153,7 @@ function clear() {
     "清空本机所有配置、缓存与临时邮箱凭证？请先备份需要保留的凭证。",
     async () => {
       await api.clear();
+      clearLocalStarredAndUiPrefs();
       await connectionChanged();
       s.settings = false;
     },
@@ -648,6 +650,9 @@ function clear() {
                           v-else-if="s.updateInfo.publisherKeyEmbedded"
                         >
                           当前 Release 缺少有效的发布者独立签名，已拦截自动安装，请前往发布页人工核验
+                        </template>
+                        <template v-else-if="!s.updateInfo.verifiedDownloadReady">
+                          当前 Release 缺少可校验的 Windows x64 安装包或 SHA256SUMS.txt，请前往 Release 页面手动下载
                         </template>
                         <template v-else>
                           SHA-256 完整性校验后自动无损原地升级并重启（当前构建未内置独立发布者公钥）

@@ -20,6 +20,8 @@ const REPO_API_LATEST: &str = "https://api.github.com/repos/0000068/muxmail/rele
 const RELEASES_URL: &str = "https://github.com/0000068/muxmail/releases";
 const DOWNLOAD_PREFIX: &str = "/0000068/muxmail/releases/download/";
 const MAX_INSTALLER_BYTES: u64 = 120 * 1024 * 1024;
+const MAX_META_BYTES: usize = 1024 * 1024;
+const STALE_UPDATE_DIR_AGE_SECS: u64 = 3600;
 const ALLOWED_HOSTS: &[&str] = &[
     "api.github.com",
     "github.com",
@@ -242,6 +244,53 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+async fn read_limited_bytes(mut res: reqwest::Response, max: usize) -> Option<Vec<u8>> {
+    if res
+        .content_length()
+        .is_some_and(|n| n > max as u64)
+    {
+        return None;
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = res.chunk().await.ok()? {
+        if out.len().saturating_add(chunk.len()) > max {
+            return None;
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Some(out)
+}
+
+fn cleanup_stale_update_dirs() {
+    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with("MuxMail-update-") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        let is_old = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age.as_secs() >= STALE_UPDATE_DIR_AGE_SECS);
+        if is_old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 async fn resolve_latest() -> Result<ResolvedRelease, String> {
     let current = env!("CARGO_PKG_VERSION").to_owned();
     let pubkey = embedded_publisher_pubkey();
@@ -314,7 +363,7 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
         if let (Some(inst), Some(sums)) = (installer, sums_asset) {
             if let Ok(resp) = client.get(&sums.browser_download_url).send().await {
                 if resp.status().is_success() {
-                    if let Ok(sums_bytes) = resp.bytes().await {
+                    if let Some(sums_bytes) = read_limited_bytes(resp, MAX_META_BYTES).await {
                         if let Ok(text) = std::str::from_utf8(&sums_bytes) {
                             expected_sha256 = parse_sha256_for(text, &inst.name);
                         }
@@ -322,9 +371,13 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
                             if let Ok(sresp) = client.get(&sig_a.browser_download_url).send().await
                             {
                                 if sresp.status().is_success() {
-                                    if let Ok(sig_text) = sresp.text().await {
-                                        signature_verified =
-                                            verify_publisher_sig(pk, &sums_bytes, &sig_text);
+                                    if let Some(sig_bytes) =
+                                        read_limited_bytes(sresp, MAX_META_BYTES).await
+                                    {
+                                        if let Ok(sig_text) = std::str::from_utf8(&sig_bytes) {
+                                            signature_verified =
+                                                verify_publisher_sig(pk, &sums_bytes, sig_text);
+                                        }
                                     }
                                 }
                             }
@@ -375,6 +428,7 @@ async fn resolve_latest() -> Result<ResolvedRelease, String> {
 }
 
 pub async fn check() -> Result<UpdateInfo, String> {
+    cleanup_stale_update_dirs();
     let resolved = resolve_latest().await?;
     let info = resolved.info.clone();
     *last_checked_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved);
@@ -460,6 +514,8 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
         return Err("安装包体积超出安全上限，已中止下载".into());
     }
 
+    // Clean up old installer temp dirs from prior completed updates before staging a new one.
+    cleanup_stale_update_dirs();
     // Create a unique per-attempt temp directory and exclusive new file to eliminate shared-path races.
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -576,4 +632,48 @@ pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
 
     app.exit(0);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        is_allowed_host, is_exact_x64_setup_installer, is_newer, is_trusted_release_asset,
+        parse_semver, parse_sha256_for,
+    };
+    use url::Url;
+
+    #[test]
+    fn compares_semver_versions_and_validates_assets() {
+        assert_eq!(parse_semver("v1.10.2"), Some((1, 10, 2)));
+        assert_eq!(parse_semver("2.0"), Some((2, 0, 0)));
+        assert!(is_newer("v1.10.2", "1.10.1"));
+        assert!(!is_newer("v1.10.1", "1.10.1"));
+        assert!(!is_newer("v1.9.9", "1.10.1"));
+
+        assert!(is_exact_x64_setup_installer("MuxMail_1.10.2_x64-setup.exe"));
+        assert!(!is_exact_x64_setup_installer("MuxMail_1.10.2_arm64-setup.exe"));
+        assert!(!is_exact_x64_setup_installer("MuxMail_1.10.2_x64_en-US.msi"));
+        assert!(!is_exact_x64_setup_installer("random.exe"));
+
+        assert!(is_trusted_release_asset(
+            "https://github.com/0000068/muxmail/releases/download/v1.10.2/SHA256SUMS.txt"
+        ));
+        assert!(!is_trusted_release_asset(
+            "https://github.com/evil/muxmail/releases/download/v1.10.2/SHA256SUMS.txt"
+        ));
+        assert!(is_allowed_host(
+            &Url::parse("https://release-assets.githubusercontent.com/file").unwrap()
+        ));
+        assert!(!is_allowed_host(
+            &Url::parse("https://evil.example.com/file").unwrap()
+        ));
+
+        let hash = "a".repeat(64);
+        let sums = format!("{hash}  *MuxMail_1.10.2_x64-setup.exe\n");
+        assert_eq!(
+            parse_sha256_for(&sums, "MuxMail_1.10.2_x64-setup.exe"),
+            Some(hash)
+        );
+        assert_eq!(parse_sha256_for(&sums, "other.exe"), None);
+    }
 }

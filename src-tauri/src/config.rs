@@ -186,7 +186,7 @@ impl SecretField {
         }
         if dpapi::is_supported() {
             let cipher = dpapi::protect_plaintext(&self.plain)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+                .map_err(io::Error::other)?;
             self.disk_cipher = Some(cipher.clone());
             Ok(DiskSecret::Envelope { v: 2, dpapi: cipher })
         } else {
@@ -498,6 +498,7 @@ pub struct PublicConfig {
     secrets_protected: bool,
     cloud_decrypt_error: Option<String>,
     temp_decrypt_error: Option<String>,
+    startup_error: Option<String>,
     cloud_epoch: u64,
     temp_epoch: u64,
 }
@@ -505,6 +506,7 @@ pub struct PublicConfig {
 pub struct Store {
     path: PathBuf,
     config: Mutex<AppConfig>,
+    startup_error: Mutex<Option<String>>,
 }
 
 fn persist(path: &Path, config: &mut AppConfig) -> io::Result<()> {
@@ -562,7 +564,25 @@ impl Store {
         Ok(Self {
             path,
             config: Mutex::new(config),
+            startup_error: Mutex::new(None),
         })
+    }
+
+    /// Opens config.json safely at desktop startup: if the file is corrupted or from an
+    /// unsupported version, enters read-only recovery mode instead of panicking or silently
+    /// overwriting the original file.
+    pub fn open_recovering(dir: PathBuf) -> Self {
+        let path = dir.join("config.json");
+        match Self::open(dir) {
+            Ok(store) => store,
+            Err(err) => Self {
+                path,
+                config: Mutex::new(AppConfig::default()),
+                startup_error: Mutex::new(Some(format!(
+                    "本地配置文件无法读取（{err}），已进入只读保护模式且未覆盖原文件，请修复配置或清空本地数据"
+                ))),
+            },
+        }
     }
 
     pub fn read(&self) -> AppConfig {
@@ -584,11 +604,40 @@ impl Store {
         edit: impl FnOnce(&mut AppConfig) -> Result<T, String>,
     ) -> Result<T, String> {
         let mut current = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(err) = self
+            .startup_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            return Err(format!("配置处于只读保护模式：{err}"));
+        }
         let mut next = current.clone();
         let value = edit(&mut next)?;
         persist(&self.path, &mut next).map_err(|e| format!("无法保存本地配置：{e}"))?;
         *current = next;
         Ok(value)
+    }
+
+    /// Explicit full reset used by `clear_all_local_data`; clears any read-only startup error
+    /// after persisting a fresh config file.
+    pub fn reset_all(
+        &self,
+        edit: impl FnOnce(&mut AppConfig) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut current = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = current.clone();
+        edit(&mut next)?;
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("无法创建配置目录：{e}"))?;
+        }
+        persist(&self.path, &mut next).map_err(|e| format!("无法保存本地配置：{e}"))?;
+        *current = next;
+        *self
+            .startup_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        Ok(())
     }
 
     pub fn public(&self) -> PublicConfig {
@@ -616,6 +665,11 @@ impl Store {
                     }
                 })
         });
+        let startup_error = self
+            .startup_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         PublicConfig {
             needs_onboarding: cfg.cloud_mail.is_none() && cfg.temp_mail.is_none(),
             cloud_mail: cfg.cloud_mail.map(|c| c.info),
@@ -632,6 +686,7 @@ impl Store {
             secrets_protected: dpapi::is_supported(),
             cloud_decrypt_error,
             temp_decrypt_error,
+            startup_error,
             cloud_epoch: cfg.cloud_epoch,
             temp_epoch: cfg.temp_epoch,
         }
@@ -701,5 +756,33 @@ mod tests {
         assert!(cfg
             .verify_source(Source::Temp, Some("https://other.example.org"), Some(2))
             .is_err());
+    }
+
+    #[test]
+    fn open_recovering_preserves_corrupt_config_until_explicit_reset() {
+        let dir = std::env::temp_dir().join(format!(
+            "muxmail-config-recover-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.json");
+        std::fs::write(&cfg_path, "{broken json").unwrap();
+
+        let store = super::Store::open_recovering(dir.clone());
+        let pub_cfg = store.public();
+        assert!(pub_cfg.startup_error.is_some());
+        assert!(store.update(|_| Ok(())).is_err());
+        assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), "{broken json");
+
+        store
+            .reset_all(|s| {
+                *s = AppConfig::default();
+                Ok(())
+            })
+            .unwrap();
+        assert!(store.public().startup_error.is_none());
+        assert!(store.update(|_| Ok(())).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -69,6 +70,8 @@ pub struct SyncHandle {
     tx: watch::Sender<u64>,
     status: Mutex<SyncStatus>,
     shortcut_registered: AtomicBool,
+    ready_temp_addrs: Mutex<HashSet<(u64, String)>>,
+    cloud_seed: Mutex<Option<(u64, i64, i64)>>,
 }
 
 impl SyncHandle {
@@ -91,7 +94,81 @@ impl SyncHandle {
                 dnd,
             }),
             shortcut_registered: AtomicBool::new(false),
+            ready_temp_addrs: Mutex::new(HashSet::new()),
+            cloud_seed: Mutex::new(None),
         }
+    }
+
+    pub fn mark_temp_address_ready(&self, epoch: u64, address: &str) {
+        let mut set = self
+            .ready_temp_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        set.retain(|(ep, _)| *ep == epoch);
+        set.insert((epoch, address.to_owned()));
+    }
+
+    pub fn mark_temp_addresses_ready(
+        &self,
+        epoch: u64,
+        addresses: impl IntoIterator<Item = String>,
+    ) {
+        let mut set = self
+            .ready_temp_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        set.retain(|(ep, _)| *ep == epoch);
+        for addr in addresses {
+            set.insert((epoch, addr));
+        }
+    }
+
+    pub fn forget_temp_address(&self, address: &str) {
+        self.ready_temp_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(_, a)| a != address);
+    }
+
+    pub fn clear_temp_ready(&self) {
+        self.ready_temp_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    fn is_temp_address_ready(&self, epoch: u64, address: &str) -> bool {
+        self.ready_temp_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&(epoch, address.to_owned()))
+    }
+
+    pub fn record_cloud_seed(&self, epoch: u64, primary_account_id: i64, max_seen_id: i64) {
+        let mut slot = self.cloud_seed.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = match *slot {
+            Some((ep, acc, id)) if ep == epoch => Some((
+                ep,
+                if primary_account_id > 0 {
+                    primary_account_id
+                } else {
+                    acc
+                },
+                id.max(max_seen_id),
+            )),
+            _ => Some((epoch, primary_account_id, max_seen_id)),
+        };
+    }
+
+    fn take_cloud_seed(&self, epoch: u64) -> Option<(i64, i64)> {
+        let mut slot = self.cloud_seed.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ep, acc, id)) = *slot {
+            if ep == epoch {
+                *slot = None;
+                return Some((acc, id));
+            }
+        }
+        None
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
@@ -311,46 +388,48 @@ async fn poll_cloud_latest(
 ) -> PollOutcome {
     match cloud_mail::latest(http, cloud, *last_seen_id, primary_account_id).await {
         Ok(mut mails) => {
-            let cfg = store.read();
-            if cfg.cloud_epoch != epoch {
-                return PollOutcome::Stale;
-            }
-            sync.record_foreground_result(app, cfg.prefs.dnd, Some(Ok(())), None);
-            if mails.is_empty() {
-                return PollOutcome::Ok;
-            }
+            let mut max_id = *last_seen_id;
             for m in &mails {
-                if m.id > *last_seen_id {
-                    *last_seen_id = m.id;
+                if m.id > max_id {
+                    max_id = m.id;
                 }
             }
             mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
-            let fresh = notifier.dispatch(
-                app,
-                cfg.prefs.dnd,
-                cfg.prefs.show_notification_details,
-                &mails,
-            );
-            if !fresh.is_empty() {
-                let cache = app.state::<MailCache>();
-                let cache_res = store.with_lock(|cur| {
-                    if cur.cloud_epoch != epoch {
-                        return None;
-                    }
-                    Some(cache.merge_incoming(
-                        &fresh,
-                        cur.cloud_owner().as_deref(),
-                        cur.temp_owner().as_deref(),
-                        !cur.prefs.temp_session_only_cache,
-                    ))
-                });
-                match cache_res {
-                    None => return PollOutcome::Stale,
-                    Some(Err(err)) => {
-                        let _ = app.emit("cache:warning", err);
-                    }
-                    Some(Ok(())) => {}
+            let cache = app.state::<MailCache>();
+            let outcome = store.with_lock(|cur| {
+                if cur.cloud_epoch != epoch {
+                    return None;
                 }
+                let dnd = cur.prefs.dnd;
+                let show_details = cur.prefs.show_notification_details;
+                if mails.is_empty() {
+                    return Some((dnd, show_details, Vec::new(), 0usize, None));
+                }
+                let (fresh, unread) = notifier.record_fresh(&mails);
+                let cache_warn = if !fresh.is_empty() {
+                    cache
+                        .merge_incoming(
+                            &fresh,
+                            cur.cloud_owner().as_deref(),
+                            cur.temp_owner().as_deref(),
+                            !cur.prefs.temp_session_only_cache,
+                        )
+                        .err()
+                } else {
+                    None
+                };
+                Some((dnd, show_details, fresh, unread, cache_warn))
+            });
+            let Some((dnd, show_details, fresh, unread, cache_warn)) = outcome else {
+                return PollOutcome::Stale;
+            };
+            *last_seen_id = max_id;
+            sync.record_foreground_result(app, dnd, Some(Ok(())), None);
+            if let Some(err) = cache_warn {
+                let _ = app.emit("cache:warning", err);
+            }
+            if !fresh.is_empty() {
+                notifier.notify_fresh(app, dnd, show_details, &fresh, unread);
                 let _ = app.emit(
                     "sync:new-mails",
                     NewMailsEvent {
@@ -614,12 +693,14 @@ async fn cloud_loop(app: AppHandle) {
     let notifier = app.state::<Notifier>();
     let sync = app.state::<SyncHandle>();
     let mut rx = sync.subscribe();
+    let mut startup_grace = true;
 
     loop {
         let _ = rx.borrow_and_update();
         let cfg = store.read();
         let dnd = cfg.prefs.dnd;
         let Some(cloud) = cfg.cloud_mail else {
+            startup_grace = false;
             sync.set_cloud_status(&app, "idle", "未连接主力邮局", dnd, false, None);
             if rx.changed().await.is_err() {
                 break;
@@ -628,6 +709,7 @@ async fn cloud_loop(app: AppHandle) {
         };
         let epoch = cfg.cloud_epoch;
         if let Some(err) = cloud.token_field.decrypt_error() {
+            startup_grace = false;
             sync.set_cloud_status(
                 &app,
                 "auth_expired",
@@ -643,8 +725,33 @@ async fn cloud_loop(app: AppHandle) {
         }
         sync.set_cloud_status(&app, "connecting", "正在连接主力邮局…", dnd, false, None);
 
-        let (primary_account_id, mut last_seen_id) =
-            match cloud_mail::page(&http, &cloud, None, 0, 0, "").await {
+        // Give the foreground initial inbox fetch a brief grace window to populate the baseline
+        // seed so app launch doesn't double-fetch `/api/account/list` + `/api/email/list`.
+        let seeded = if let Some(pair) = sync.take_cloud_seed(epoch) {
+            startup_grace = false;
+            Some(pair)
+        } else if startup_grace {
+            startup_grace = false;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(1500)) => {}
+                res = rx.changed() => {
+                    if res.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            }
+            if store.read().cloud_epoch != epoch {
+                continue;
+            }
+            sync.take_cloud_seed(epoch)
+        } else {
+            None
+        };
+
+        let (primary_account_id, mut last_seen_id) = match seeded {
+            Some((account_id, max_id)) => (account_id, max_id),
+            None => match cloud_mail::page(&http, &cloud, None, 0, 0, "").await {
                 Ok(page) => {
                     if store.read().cloud_epoch != epoch {
                         continue;
@@ -689,7 +796,8 @@ async fn cloud_loop(app: AppHandle) {
                     }
                     continue;
                 }
-            };
+            },
+        };
 
         let mut ws_backoff_secs = 15u64;
 
@@ -819,8 +927,8 @@ async fn temp_loop(app: AppHandle) {
     let notifier = app.state::<Notifier>();
     let sync = app.state::<SyncHandle>();
     let mut rx = sync.subscribe();
-    let mut seeded_epoch: Option<u64> = None;
     let mut next_backoff_secs = 0u64;
+    let mut startup_grace = true;
 
     loop {
         let _ = rx.borrow_and_update();
@@ -829,8 +937,9 @@ async fn temp_loop(app: AppHandle) {
         let poll_secs = normalize_poll_seconds(cfg.prefs.temp_poll_seconds);
 
         let Some(temp) = cfg.temp_mail else {
-            seeded_epoch = None;
+            startup_grace = false;
             next_backoff_secs = 0;
+            sync.clear_temp_ready();
             sync.set_temp_status(&app, "idle", dnd, false, None);
             if rx.changed().await.is_err() {
                 break;
@@ -838,6 +947,7 @@ async fn temp_loop(app: AppHandle) {
             continue;
         };
         if let Some(err) = temp.site_password_field.decrypt_error() {
+            startup_grace = false;
             sync.set_temp_status(&app, "auth_expired", dnd, false, Some(err.to_owned()));
             if rx.changed().await.is_err() {
                 break;
@@ -845,6 +955,7 @@ async fn temp_loop(app: AppHandle) {
             continue;
         }
         if poll_secs == 0 {
+            startup_grace = false;
             sync.set_temp_status(&app, "disabled", dnd, false, None);
             if rx.changed().await.is_err() {
                 break;
@@ -852,6 +963,7 @@ async fn temp_loop(app: AppHandle) {
             continue;
         }
         if !temp.mailboxes.iter().any(|b| !b.info.invalid) {
+            startup_grace = false;
             sync.set_temp_status(&app, "idle", dnd, false, None);
             if rx.changed().await.is_err() {
                 break;
@@ -859,11 +971,37 @@ async fn temp_loop(app: AppHandle) {
             continue;
         }
 
+        if startup_grace {
+            startup_grace = false;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(1500)) => {}
+                res = rx.changed() => {
+                    if res.is_err() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+
         sync.set_temp_status(&app, "polling", dnd, false, None);
 
-        if seeded_epoch != Some(cfg.temp_epoch) {
+        // Seed only pre-existing / newly imported addresses that are not yet marked ready.
+        // Freshly created mailboxes are pre-marked ready by `create_temp_mailbox` so their
+        // very first incoming OTP email is NEVER swallowed into `SeenRing`.
+        let unseeded: HashSet<String> = temp
+            .mailboxes
+            .iter()
+            .filter(|b| {
+                !b.info.invalid && !sync.is_temp_address_ready(cfg.temp_epoch, &b.info.address)
+            })
+            .map(|b| b.info.address.clone())
+            .collect();
+
+        if !unseeded.is_empty() {
             let polled_jwts = inbox::snapshot_temp_jwts_for(&temp);
-            let (mut mails, invalid, errors) = inbox::temp_pages(&http, &temp, None).await;
+            let (mut mails, invalid, errors) =
+                inbox::temp_pages_for(&http, &temp, |addr| unseeded.contains(addr)).await;
             mark_temp_invalid(&store, cfg.temp_epoch, &invalid);
             let still_current = store.with_lock(|cur| {
                 if cur.temp_epoch != cfg.temp_epoch {
@@ -873,6 +1011,20 @@ async fn temp_loop(app: AppHandle) {
                 true
             });
             if still_current {
+                let has_site_err = errors.iter().any(|e| e.address.is_none());
+                if !has_site_err {
+                    let ok_addrs: Vec<String> = unseeded
+                        .iter()
+                        .filter(|addr| {
+                            !errors
+                                .iter()
+                                .any(|e| e.address.as_deref() == Some(addr.as_str()))
+                                && !invalid.iter().any(|(a, _)| a == *addr)
+                        })
+                        .cloned()
+                        .collect();
+                    sync.mark_temp_addresses_ready(cfg.temp_epoch, ok_addrs);
+                }
                 if errors.is_empty() {
                     sync.set_temp_status(&app, "polling", dnd, true, None);
                 } else {
@@ -880,10 +1032,28 @@ async fn temp_loop(app: AppHandle) {
                     if let Some(secs) = parse_rate_limit_secs(&first) {
                         next_backoff_secs = secs;
                     }
-                    sync.set_temp_status(&app, "polling", dnd, false, Some(first));
+                    sync.set_temp_status(&app, "polling", dnd, !mails.is_empty(), Some(first));
                 }
                 notifier.seed_source(&app, Source::Temp, &mails, false);
-                seeded_epoch = Some(cfg.temp_epoch);
+            }
+            if !errors.is_empty() {
+                let wait_secs = if next_backoff_secs > 0 {
+                    let w = next_backoff_secs;
+                    next_backoff_secs = 0;
+                    w
+                } else if let Some(gate) = http.remaining_backoff_secs(RateSlot::Temp) {
+                    gate
+                } else {
+                    poll_secs as u64
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+                    res = rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
             }
             continue;
         }
@@ -917,22 +1087,51 @@ async fn temp_loop(app: AppHandle) {
         let Some(current_temp) = current.temp_mail else {
             continue;
         };
-        let polled_jwts = inbox::snapshot_temp_jwts_for(&current_temp);
-        if !current_temp.mailboxes.iter().any(|b| !b.info.invalid) {
+        let ready_addrs: HashSet<String> = current_temp
+            .mailboxes
+            .iter()
+            .filter(|b| {
+                !b.info.invalid && sync.is_temp_address_ready(current.temp_epoch, &b.info.address)
+            })
+            .map(|b| b.info.address.clone())
+            .collect();
+        if ready_addrs.is_empty() {
             continue;
         }
+        let polled_jwts = inbox::snapshot_temp_jwts_for(&current_temp);
 
-        let (mut mails, invalid, errors) = inbox::temp_pages(&http, &current_temp, None).await;
+        let (mut mails, invalid, errors) =
+            inbox::temp_pages_for(&http, &current_temp, |addr| ready_addrs.contains(addr)).await;
         mark_temp_invalid(&store, current.temp_epoch, &invalid);
 
-        let snap = store.with_lock(|cur| {
+        mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
+        let cache = app.state::<MailCache>();
+        let outcome = store.with_lock(|cur| {
             if cur.temp_epoch != current.temp_epoch {
                 return None;
             }
             inbox::filter_live_temp_mails(&mut mails, cur, &polled_jwts);
-            Some((cur.prefs.dnd, cur.prefs.show_notification_details))
+            let cur_dnd = cur.prefs.dnd;
+            let show_details = cur.prefs.show_notification_details;
+            if mails.is_empty() {
+                return Some((cur_dnd, show_details, false, Vec::new(), 0usize, None));
+            }
+            let (fresh, unread) = notifier.record_fresh(&mails);
+            let cache_warn = if !fresh.is_empty() {
+                cache
+                    .merge_incoming(
+                        &fresh,
+                        cur.cloud_owner().as_deref(),
+                        cur.temp_owner().as_deref(),
+                        !cur.prefs.temp_session_only_cache,
+                    )
+                    .err()
+            } else {
+                None
+            };
+            Some((cur_dnd, show_details, true, fresh, unread, cache_warn))
         });
-        let Some((cur_dnd, show_details)) = snap else {
+        let Some((cur_dnd, show_details, had_mails, fresh, unread, cache_warn)) = outcome else {
             continue;
         };
         if errors.is_empty() {
@@ -942,46 +1141,20 @@ async fn temp_loop(app: AppHandle) {
             if let Some(secs) = parse_rate_limit_secs(&first) {
                 next_backoff_secs = secs;
             }
-            sync.set_temp_status(&app, "polling", cur_dnd, !mails.is_empty(), Some(first));
+            sync.set_temp_status(&app, "polling", cur_dnd, had_mails, Some(first));
         }
-        if mails.is_empty() {
-            continue;
+        if let Some(err) = cache_warn {
+            let _ = app.emit("cache:warning", err);
         }
-        mails.sort_by_key(|m| std::cmp::Reverse((m.timestamp_ms, m.id)));
-        let mut fresh = notifier.dispatch(&app, cur_dnd, show_details, &mails);
         if !fresh.is_empty() {
-            let cache = app.state::<MailCache>();
-            let cache_res = store.with_lock(|cur| {
-                if cur.temp_epoch != current.temp_epoch {
-                    return None;
-                }
-                inbox::filter_live_temp_mails(&mut fresh, cur, &polled_jwts);
-                if fresh.is_empty() {
-                    return Some(Ok(()));
-                }
-                Some(cache.merge_incoming(
-                    &fresh,
-                    cur.cloud_owner().as_deref(),
-                    cur.temp_owner().as_deref(),
-                    !cur.prefs.temp_session_only_cache,
-                ))
-            });
-            match cache_res {
-                None => continue,
-                Some(Err(err)) => {
-                    let _ = app.emit("cache:warning", err);
-                }
-                Some(Ok(())) => {}
-            }
-            if !fresh.is_empty() {
-                let _ = app.emit(
-                    "sync:new-mails",
-                    NewMailsEvent {
-                        source: Source::Temp,
-                        mails: fresh,
-                    },
-                );
-            }
+            notifier.notify_fresh(&app, cur_dnd, show_details, &fresh, unread);
+            let _ = app.emit(
+                "sync:new-mails",
+                NewMailsEvent {
+                    source: Source::Temp,
+                    mails: fresh,
+                },
+            );
         }
     }
 }
@@ -1005,4 +1178,36 @@ fn mark_temp_invalid(store: &Store, epoch: u64, invalid: &[(String, String)]) {
         }
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_rate_limit_secs, SyncHandle};
+
+    #[test]
+    fn tracks_temp_address_readiness_per_epoch_and_cloud_seed() {
+        let h = SyncHandle::new(false);
+        assert!(!h.is_temp_address_ready(1, "a@temp.test"));
+        h.mark_temp_address_ready(1, "a@temp.test");
+        assert!(h.is_temp_address_ready(1, "a@temp.test"));
+        assert!(!h.is_temp_address_ready(2, "a@temp.test"));
+
+        // Advancing epoch purges stale epoch entries.
+        h.mark_temp_address_ready(2, "b@temp.test");
+        assert!(!h.is_temp_address_ready(1, "a@temp.test"));
+        assert!(h.is_temp_address_ready(2, "b@temp.test"));
+
+        h.forget_temp_address("b@temp.test");
+        assert!(!h.is_temp_address_ready(2, "b@temp.test"));
+
+        h.record_cloud_seed(3, 7, 100);
+        h.record_cloud_seed(3, 7, 120);
+        assert_eq!(h.take_cloud_seed(2), None);
+        assert_eq!(h.take_cloud_seed(3), Some((7, 120)));
+        assert_eq!(h.take_cloud_seed(3), None);
+
+        assert_eq!(parse_rate_limit_secs("429:45：限流"), Some(45));
+        assert_eq!(parse_rate_limit_secs("429:2:slow"), Some(5));
+        assert_eq!(parse_rate_limit_secs("500 error"), None);
+    }
 }

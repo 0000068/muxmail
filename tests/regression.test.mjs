@@ -251,12 +251,24 @@ const modules = {
     onBeforeUnmount: () => {},
   },
   "@tauri-apps/api/core": { isTauri: () => true },
+  "@tauri-apps/api/event": { listen: async () => () => {} },
   "../safe-mail": { extractSanitizedPlainText: (html) => html.replace(/<[^>]*>/g, " ").trim() },
   "../api/ipc": { api },
+  "./api/ipc": { api },
   "./MessageBody.vue": {},
   "./EmojiPicker.vue": {},
   "./Icon.vue": {},
   "./SaltSelect.vue": {},
+  "./components/TitleBar.vue": {},
+  "./components/OnboardingView.vue": {},
+  "./components/MailListPane.vue": {},
+  "./components/MailReaderPane.vue": {},
+  "./components/NavRail.vue": {},
+  "./components/SettingsModal.vue": {},
+  "./components/MailboxDialog.vue": {},
+  "./components/ComposeModal.vue": {},
+  "./components/SetupGuideModal.vue": {},
+  "./components/Icon.vue": {},
 };
 
 function loadModule(relPath, extraExports = "") {
@@ -300,6 +312,7 @@ const mailFormat = loadModule("mail-format.ts");
 modules["../mail-format"] = mailFormat;
 const app = loadModule("stores/app.ts");
 modules["../stores/app"] = app;
+modules["./stores/app"] = app;
 
 const { s } = app;
 
@@ -958,5 +971,277 @@ describe("MuxMail stability & isolation regressions", () => {
     s.kind = 1;
     assert.equal(app.isOutgoingMail(legacyIn), false);
     assert.equal(app.isOutgoingMail(legacyOut), true);
+  });
+
+  it("17. normalizes outgoing sent mails as read and suppresses auto-read API calls", async () => {
+    state.sentMails = [
+      makeMail({
+        id: 201,
+        senderAddress: OWNER_A,
+        recipient: PEER,
+        direction: "outgoing",
+        unread: true,
+      }),
+    ];
+    app.filter("cloud", null, "", 1);
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(s.mails.length, 1);
+    assert.equal(s.mails[0].unread, false, "outgoing sent mails must never display as unread");
+    assert.equal(app.visibleUnreadCount.value, 0);
+    assert.equal(app.unreadCounts.value.cloud, 0);
+
+    // Even if a legacy outgoing mail object has unread: true, selecting it must not trigger auto-read.
+    const rawOut = makeMail({
+      id: 202,
+      senderAddress: OWNER_A,
+      recipient: PEER,
+      direction: "outgoing",
+      unread: true,
+    });
+    app.selectMail(rawOut);
+    await new Promise((r) => setTimeout(r, 950));
+    assert.equal(state.calls.filter((c) => c.fn === "read").length, 0);
+  });
+
+  it("18. clears stale serverSearch when search text is edited directly or scope changes, unblocking realtime mails", async () => {
+    const m1 = makeMail({ id: 301, subject: "Invoice #1" });
+    const m2 = makeMail({ id: 302, subject: "GitHub Login" });
+    state.inboxMails = [m1, m2];
+    await app.refresh();
+
+    s.search = "Invoice";
+    app.searchHistory();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(s.serverSearch, "Invoice");
+
+    // Directly replace search text without clearing to "" first.
+    s.search = "GitHub";
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(s.serverSearch, "", "diverging search text must clear stale serverSearch");
+
+    const realtime = makeMail({ id: 303, subject: "GitHub Alert", unread: true });
+    app.mergeIncomingMails([realtime]);
+    assert.ok(
+      s.mails.some((m) => m.id === 303),
+      "realtime incoming mails must merge after serverSearch clears",
+    );
+
+    // Scope change also clears active serverSearch.
+    s.search = "Invoice";
+    app.searchHistory();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(s.serverSearch, "Invoice");
+    app.filter("temp");
+    assert.equal(s.serverSearch, "");
+  });
+
+  it("19. uses empty sendType when replying or expanding on optimistic sent mail without positive ID", async () => {
+    const optimistic = makeMail({
+      id: -12345,
+      senderAddress: OWNER_A,
+      recipient: PEER,
+      direction: "outgoing",
+      subject: "Follow up",
+    });
+    s.mails = [optimistic];
+    s.sentPool = [optimistic];
+    app.selectMail(optimistic);
+
+    const reader = loadReader();
+    reader.quickText.value = "Second ping";
+    await reader.submitQuickReply();
+    const call = state.calls.find((c) => c.fn === "sendCloudEmail");
+    assert.ok(call);
+    assert.equal(call.sendType, "", "non-positive ID must not send sendType='reply'");
+    assert.equal(call.replyEmailId, null);
+
+    reader.expandToCompose();
+    assert.ok(s.compose);
+    assert.equal(s.compose.sendType, "");
+    assert.equal(s.compose.replyEmailId, null);
+  });
+
+  it("20. persists compose formError and lastSendError on explicit non-timeout send errors", async () => {
+    app.openCompose({
+      to: "bad-address",
+      subject: "Draft",
+      text: "Important body",
+    });
+    api.sendCloudEmail = async () => {
+      throw new Error("邮箱地址格式无效：bad-address");
+    };
+    const comp = loadCompose();
+    await comp.submit();
+
+    assert.ok(s.compose, "draft must remain open on error");
+    assert.ok(comp.formError.value.includes("邮箱地址格式无效"));
+    assert.ok((s.compose.lastSendError || "").includes("邮箱地址格式无效"));
+  });
+
+  it("21. preserves starred bookmarks across temporary disconnect, prunes on delete, and stays in thread when deleting outgoing bubble", async () => {
+    const mIn = makeMail({ id: 401, senderAddress: PEER, recipient: OWNER_A, direction: "incoming" });
+    const mOut = makeMail({ id: 402, senderAddress: OWNER_A, recipient: PEER, direction: "outgoing" });
+    const mOther = makeMail({ id: 403, senderAddress: "other@example.com", recipient: OWNER_A, direction: "incoming" });
+    s.mails = [mOther, mIn];
+    s.inboxPool = [mOther, mIn];
+    s.sentPool = [mOut];
+    app.toggleStar(mIn);
+    assert.equal(app.isStarred(mIn), true);
+
+    // Temporarily disconnecting all servers (needsOnboarding: true) must NOT wipe localStorage starredStore.
+    const origCfg = api.config;
+    api.config = async () => ({
+      ...(await origCfg()),
+      needsOnboarding: true,
+      cloudMail: null,
+      tempMail: null,
+    });
+    await app.connectionChanged();
+    assert.equal(s.onboarding, true);
+
+    // Reconnecting the same account restores starred keys.
+    api.config = origCfg;
+    s.onboarding = false;
+    await app.loadConfig();
+    assert.equal(app.isStarred(mIn), true);
+
+    // Deleting outgoing bubble inside inbox thread keeps reader on mIn instead of jumping to mOther.
+    s.mails = [mOther, mIn];
+    s.inboxPool = [mOther, mIn];
+    s.sentPool = [mOut];
+    app.selectMail(mOut);
+    app.remove(mOut);
+    await app.confirmAction();
+    assert.equal(s.activeMail?.id, mIn.id, "deleting sent bubble should stay on peer thread");
+
+    // Deleting a starred mail prunes its key from starredStore.
+    app.remove(mIn);
+    await app.confirmAction();
+    assert.equal(app.isStarred(mIn), false);
+
+    // Explicit clear wipes starredStore.
+    app.toggleStar(mOther);
+    assert.equal(app.isStarred(mOther), true);
+    app.clearLocalStarredAndUiPrefs();
+    assert.equal(app.isStarred(mOther), false);
+  });
+
+  it("22. handles Escape priority (menus -> onboarding -> input blur -> hide) and batch Delete shortcut", async () => {
+    let hidden = 0;
+    api.hide = async () => {
+      hidden++;
+    };
+    let blurred = 0;
+    const fakeInput = {
+      closest: () => true,
+      blur: () => {
+        blurred++;
+      },
+    };
+    globalThis.matchMedia = () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    globalThis.document = {
+      documentElement: { dataset: {} },
+      activeElement: null,
+    };
+    const appVue = loadModule("App.vue", "keys");
+
+    const mkEvt = (key, target = null) => ({
+      key,
+      isComposing: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      target,
+      preventDefault: () => {},
+    });
+
+    // 1) Registered context menu absorbs Escape without hiding app.
+    let menuOpen = true;
+    const unreg = app.registerMenuDismisser(() => {
+      if (!menuOpen) return false;
+      menuOpen = false;
+      return true;
+    });
+    appVue.keys(mkEvt("Escape"));
+    assert.equal(menuOpen, false);
+    assert.equal(hidden, 0);
+    unreg();
+
+    // 2) Onboarding never hides app on Escape.
+    s.onboarding = true;
+    appVue.keys(mkEvt("Escape"));
+    assert.equal(hidden, 0);
+    s.onboarding = false;
+
+    // 3) Focused textarea/input blurs on Escape instead of hiding app.
+    globalThis.document.activeElement = fakeInput;
+    appVue.keys(mkEvt("Escape", fakeInput));
+    assert.equal(blurred, 1);
+    assert.equal(hidden, 0);
+    globalThis.document.activeElement = null;
+
+    // 4) Idle Escape hides to tray.
+    appVue.keys(mkEvt("Escape"));
+    assert.equal(hidden, 1);
+
+    // 5) Delete in batchMode confirms batch delete of checked mails, not single selected mail.
+    const a = makeMail({ id: 501, subject: "Mail A" });
+    const b = makeMail({ id: 502, subject: "Mail B" });
+    s.mails = [a, b];
+    app.selectMail(a);
+    app.toggleBatchMode();
+    app.toggleCheckMail(mailFormat.keyOf(b));
+    appVue.keys(mkEvt("Delete"));
+    assert.ok(s.confirm?.title.includes("批量删除选中的 1 封邮件"));
+  });
+
+  it("23. surfaces read-only config startupError from get_config_state and clears on recovery", async () => {
+    const origCfg = api.config;
+    api.config = async () => ({
+      ...(await origCfg()),
+      startupError: "本地配置文件无法读取（broken json）",
+    });
+    await app.loadConfig();
+    assert.ok(s.startupError.includes("broken json"));
+
+    api.config = origCfg;
+    await app.loadConfig();
+    assert.equal(s.startupError, "");
+  });
+
+  it("24. guards UI/CSS regressions (starred load-more, reader tablist ARIA, overlay z-index and seam)", () => {
+    const listSrc = fs.readFileSync(
+      path.join(repoRoot, "src/components/MailListPane.vue"),
+      "utf8",
+    );
+    assert.ok(
+      listSrc.includes("s.more && s.filter !== 'temp' && s.filter !== 'starred'"),
+      "load-more button must stay hidden in starred view",
+    );
+
+    const readerSrc = fs.readFileSync(
+      path.join(repoRoot, "src/components/MailReaderPane.vue"),
+      "utf8",
+    );
+    assert.ok(readerSrc.includes('role="tab"'), "chat mode switcher buttons must expose role=tab");
+    assert.ok(readerSrc.includes(":aria-selected=\"s.readerMode === 'chat'\""), "chat tab must expose aria-selected");
+
+    const css = fs.readFileSync(
+      path.join(repoRoot, "src/styles/base.css"),
+      "utf8",
+    );
+    const pillZ = Number(css.match(/\.draft-restore-pill\s*\{[\s\S]*?z-index:\s*(\d+)/)?.[1]);
+    const overlayZ = Number(css.match(/\.overlay\s*\{[\s\S]*?z-index:\s*(\d+)/)?.[1]);
+    assert.ok(pillZ > 0 && overlayZ > 0 && pillZ < overlayZ, "draft pill must stay below modal overlay");
+    assert.ok(
+      /\.overlay\s*\{[\s\S]*?inset:\s*40px 0 0;/.test(css),
+      "overlay top inset must align cleanly with 40px titlebar",
+    );
   });
 });

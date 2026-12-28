@@ -13,6 +13,11 @@ import {
 import AppLogo from "./AppLogo.vue";
 import Icon from "./Icon.vue";
 
+const props = defineProps<{
+  embedded?: boolean;
+  inertTools?: boolean;
+}>();
+
 const win = isTauri() ? getCurrentWindow() : null;
 const maximized = ref(false);
 let stop: (() => void) | undefined,
@@ -65,13 +70,17 @@ const isOnline = computed(
     !s.usingCache,
 );
 
+const showStatusLabel = computed(
+  () => hasError.value || isConnecting.value || s.usingCache,
+);
+
 const status = computed(() =>
   s.syncStatus.cloudMode === "auth_expired"
     ? "凭证过期"
     : hasError.value
       ? "连接异常"
       : isConnecting.value
-        ? "正在连接"
+        ? "连接中…"
         : s.usingCache
           ? "离线缓存"
           : s.cfg.cloudMail && s.cfg.tempMail
@@ -135,76 +144,50 @@ const statusTooltip = computed(() => {
 });
 </script>
 <template>
-  <header
-    class="titlebar"
-    :class="{ 'rail-open': !s.onboarding && s.sidebarOpen }"
-    data-tauri-drag-region
-  >
-    <div class="titlebar-brand" data-tauri-drag-region>
-      <AppLogo :size="22" />
-      <strong>MuxMail</strong>
-    </div>
-    <button
-      v-if="!s.onboarding"
-      class="titlebar-menu"
-      :class="{ active: s.sidebarOpen }"
-      :aria-expanded="s.sidebarOpen"
-      :title="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
-      :aria-label="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
-      @click="s.sidebarOpen = !s.sidebarOpen"
-    >
-      <Icon name="sidebar" :size="17" />
-    </button>
-    <div
-      id="mail-search"
-      :inert="!!(s.settings || s.guide || s.confirm || s.boxDialog || (s.compose && !s.composeMinimized))"
-    />
-    <div class="titlebar-drag" data-tauri-drag-region />
-    <button
-      class="titlebar-led"
-      :title="statusTooltip"
-      :aria-label="status"
-      @click="openSettings('connections')"
-    >
-      <i
-        class="status-dot"
-        :class="{
-          online: isOnline,
-          error: hasError,
-        }"
-      />
-      <span class="truncate">{{ status }}</span>
-    </button>
-    <div class="titlebar-tools">
+  <!-- Embedded mode: trailing status + utilities + Windows chrome inside the unified 52px toolbar -->
+  <div v-if="props.embedded" class="chrome-trailing">
+    <div class="titlebar-tools" :inert="props.inertTools">
       <button
-        v-if="!s.onboarding"
-        class="titlebar-tool"
+        type="button"
+        class="titlebar-led"
+        :class="{ compact: !showStatusLabel, 'has-error': hasError }"
+        :title="statusTooltip"
+        :aria-label="status"
+        @click="openSettings('connections')"
+      >
+        <i
+          class="status-dot"
+          :class="{
+            online: isOnline,
+            error: hasError,
+          }"
+        />
+        <span v-if="showStatusLabel" class="truncate">{{ status }}</span>
+      </button>
+      <button
+        type="button"
+        class="mac-tb-btn"
         :class="{ active: s.cfg.dnd }"
         :title="s.cfg.dnd ? '勿扰模式已开启（点击恢复通知）' : '开启勿扰模式'"
         :aria-label="s.cfg.dnd ? '关闭勿扰模式' : '开启勿扰模式'"
         @click="action(() => toggleDnd(!s.cfg.dnd))"
       >
-        <Icon :name="s.cfg.dnd ? 'bell-off' : 'bell'" :size="14" />
+        <Icon :name="s.cfg.dnd ? 'bell-off' : 'bell'" :size="15" />
       </button>
       <button
-        class="titlebar-tool"
+        type="button"
+        class="mac-tb-btn"
         :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
         :aria-label="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
         @click="toggleQuickTheme"
       >
-        <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="14" />
-      </button>
-      <button
-        class="titlebar-tool"
-        aria-label="使用与自建指南"
-        @click="openGuide('start')"
-      >
-        <Icon name="book" :size="14" />
+        <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="15" />
       </button>
     </div>
     <span class="titlebar-sep" aria-hidden="true" />
     <div class="win-controls">
       <button
+        type="button"
         class="win-btn"
         aria-label="最小化"
         @click="win && action(() => win!.minimize())"
@@ -212,6 +195,7 @@ const statusTooltip = computed(() => {
         <Icon name="minimize" :size="13" />
       </button>
       <button
+        type="button"
         class="win-btn"
         :aria-label="maximized ? '还原' : '最大化'"
         @click="win && action(() => win!.toggleMaximize())"
@@ -219,6 +203,63 @@ const statusTooltip = computed(() => {
         <Icon :name="maximized ? 'restore' : 'maximize'" :size="12" />
       </button>
       <button
+        type="button"
+        class="win-btn close"
+        aria-label="关闭"
+        @click="win && action(() => win!.close())"
+      >
+        <Icon name="close" :size="13" />
+      </button>
+    </div>
+  </div>
+
+  <!-- Standalone mode: minimal 52px frameless bar for Onboarding / Loading -->
+  <header v-else class="titlebar" data-tauri-drag-region>
+    <div class="titlebar-brand" data-tauri-drag-region>
+      <AppLogo :size="20" />
+      <strong>MuxMail</strong>
+    </div>
+    <div class="titlebar-drag" data-tauri-drag-region />
+    <div class="titlebar-tools">
+      <button
+        type="button"
+        class="mac-tb-btn"
+        :title="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+        :aria-label="s.resolvedTheme === 'dark' ? '切换为浅色' : '切换为深色'"
+        @click="toggleQuickTheme"
+      >
+        <Icon :name="s.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="15" />
+      </button>
+      <button
+        type="button"
+        class="mac-tb-btn"
+        title="使用与自建指南"
+        aria-label="使用与自建指南"
+        @click="openGuide('start')"
+      >
+        <Icon name="book" :size="15" />
+      </button>
+    </div>
+    <span class="titlebar-sep" aria-hidden="true" />
+    <div class="win-controls">
+      <button
+        type="button"
+        class="win-btn"
+        aria-label="最小化"
+        @click="win && action(() => win!.minimize())"
+      >
+        <Icon name="minimize" :size="13" />
+      </button>
+      <button
+        type="button"
+        class="win-btn"
+        :aria-label="maximized ? '还原' : '最大化'"
+        @click="win && action(() => win!.toggleMaximize())"
+      >
+        <Icon :name="maximized ? 'restore' : 'maximize'" :size="12" />
+      </button>
+      <button
+        type="button"
         class="win-btn close"
         aria-label="关闭"
         @click="win && action(() => win!.close())"

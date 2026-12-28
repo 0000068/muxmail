@@ -29,6 +29,7 @@ import {
   isStarred,
   mark,
   markAllVisibleRead,
+  openCompose,
   openSettings,
   ownAddressOf,
   peerAddressOf,
@@ -48,6 +49,11 @@ import {
 } from "../stores/app";
 import type { UnifiedMail } from "../types/mail";
 import Icon from "./Icon.vue";
+
+const props = defineProps<{
+  narrow?: boolean;
+  inertChrome?: boolean;
+}>();
 
 const emit = defineEmits<{ quickReply: [] }>();
 
@@ -218,6 +224,15 @@ const scopeTitle = computed(() => {
   return s.cfg.tempMail?.label || "临时邮箱";
 });
 
+const scopeSubtitle = computed(() => {
+  const total = visible.value.length;
+  if (s.loading && !total) return "正在同步…";
+  if (!total) return s.unreadOnly ? "无未读" : "暂无邮件";
+  const unread = visibleUnreadCount.value;
+  if (s.unreadOnly) return `${total} 封未读`;
+  return unread > 0 ? `${total} 封 · ${unread} 未读` : `${total} 封邮件`;
+});
+
 const errorRows = computed(() =>
   keyedRows(s.errors, (e) => JSON.stringify([e.source, e.address, e.message])),
 );
@@ -360,7 +375,7 @@ const width = computed(() => {
   const maxForViewport =
     winW.value < 980
       ? Math.max(250, Math.min(340, winW.value - 380))
-      : Math.min(440, winW.value - (s.sidebarOpen ? 214 : 0) - 380);
+      : Math.min(440, winW.value - (s.sidebarOpen ? 216 : 0) - 380);
   return Math.min(rawWidth.value, maxForViewport);
 });
 let start = 0,
@@ -392,144 +407,82 @@ async function finish() {
 </script>
 <template>
   <section class="list-pane" :style="{ width: width + 'px' }">
-    <div class="list-controls">
-      <div class="list-head-row">
-        <div class="list-head-title-wrap">
-          <h2 class="list-head-title truncate" :title="scopeTitle">
-            {{ scopeTitle }}
-          </h2>
-          <span v-if="visible.length" class="list-head-count tabular">
-            {{ visible.length }} 封
-          </span>
-        </div>
-        <div class="row" style="gap: 2px; flex: none">
-          <template v-if="s.filter === 'temp' && s.address">
-            <button
-              type="button"
-              class="icon-btn list-tool-btn"
-              title="复制当前临时地址"
-              aria-label="复制当前临时地址"
-              @click="copyCurrentTemp"
-            >
-              <Icon :name="copiedTempHeader ? 'check' : 'copy'" :size="14" />
-            </button>
-            <button
-              type="button"
-              class="icon-btn list-tool-btn"
-              title="更多操作（凭证 / 移除 / 销毁）"
-              aria-label="临时邮箱更多操作"
-              @click="openTempHeaderMore"
-            >
-              <Icon name="more" :size="14" />
-            </button>
-          </template>
-
-          <button
-            v-if="visibleUnreadCount > 0 && !s.batchMode"
-            type="button"
-            class="icon-btn list-tool-btn"
-            :disabled="s.batchBusy"
-            :title="`将当前列表 ${visibleUnreadCount} 封未读全部标为已读`"
-            aria-label="全部标为已读"
-            @click="markAllVisibleRead"
-          >
-            <Icon name="check-double" :size="15" />
-          </button>
-
-          <button
-            v-if="visible.length > 0 || s.batchMode"
-            type="button"
-            class="icon-btn list-tool-btn"
-            :class="{ active: s.batchMode }"
-            :title="
-              s.batchMode
-                ? '退出批量管理 (Esc)'
-                : '批量管理邮件（支持 Ctrl/Shift 多选）'
-            "
-            aria-label="批量管理"
-            :aria-pressed="s.batchMode"
-            @click="toggleBatchMode"
-          >
-            <Icon name="check-square" :size="14" />
-          </button>
-
-          <button
-            type="button"
-            class="icon-btn list-tool-btn"
-            :title="lastSyncText"
-            aria-label="同步刷新邮件"
-            :disabled="s.loading"
-            @click="refresh()"
-          >
-            <Icon name="refresh" :size="14" :class="{ spin: s.loading }" />
-          </button>
-        </div>
-      </div>
-
-      <Teleport to="#mail-search">
-        <div
-          class="search-well"
-          :style="{ width: width - 29 + 'px' }"
-          @click.self="searchBox?.focus()"
-        >
-          <Icon name="search" :size="16" />
-          <input
-            ref="searchBox"
-            v-model="s.search"
-            aria-label="搜索邮件"
-            aria-keyshortcuts="Control+k"
-            placeholder="搜索邮件、验证码"
-            @focus="onSearchFocus"
-            title="回车搜索历史邮件，↓ 定位首条结果，↑ 定位末条结果"
-            @keydown="onSearchKeydown"
-          />
-          <button
-            v-if="s.search"
-            type="button"
-            class="clear-search"
-            aria-label="清空搜索"
-            @click="
-              s.search = '';
-              searchBox?.focus();
-            "
-          >
-            <Icon name="close" :size="12" />
-          </button>
-          <kbd v-else aria-hidden="true">Ctrl K</kbd>
-        </div>
-      </Teleport>
-
-      <div class="list-filters">
-        <div
-          class="segments sliding"
-          role="group"
-          aria-label="按已读状态筛选"
-          :style="{ '--seg-count': 2, '--seg-idx': s.unreadOnly ? 1 : 0 }"
-        >
-          <span class="seg-slider" aria-hidden="true" />
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: !s.unreadOnly }"
-            :aria-pressed="!s.unreadOnly"
-            @click="s.unreadOnly = false"
-          >
-            全部
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: s.unreadOnly }"
-            :aria-pressed="s.unreadOnly"
-            title="仅查看未读邮件（U 切换）"
-            @click="s.unreadOnly = true"
-          >
-            未读
-          </button>
-        </div>
+    <!-- Unified 52px macOS Mail List Toolbar -->
+    <header class="list-topbar" data-tauri-drag-region>
+      <div
+        v-if="!s.sidebarOpen || props.narrow"
+        class="list-leading-acts"
+        :inert="props.inertChrome"
+      >
         <button
           type="button"
-          class="sort-toggle-btn"
+          class="mac-tb-btn titlebar-menu"
+          :aria-expanded="s.sidebarOpen"
+          :title="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
+          :aria-label="s.sidebarOpen ? '收起导航栏' : '展开导航栏'"
+          @click="s.sidebarOpen = !s.sidebarOpen"
+        >
+          <Icon name="sidebar" :size="16" />
+        </button>
+        <button
+          v-if="s.cfg.cloudMail"
+          type="button"
+          class="mac-tb-btn"
+          title="撰写新邮件 (Ctrl+N)"
+          aria-label="撰写新邮件"
+          @click="openCompose()"
+        >
+          <Icon name="edit" :size="16" />
+        </button>
+      </div>
+
+      <div class="list-title-block" data-tauri-drag-region>
+        <h2 class="list-head-title truncate" :title="scopeTitle">
+          {{ scopeTitle }}
+        </h2>
+        <span class="list-head-sub tabular truncate">
+          {{ scopeSubtitle }}
+        </span>
+      </div>
+
+      <div class="list-topbar-acts" :inert="props.inertChrome">
+        <template v-if="s.filter === 'temp' && s.address">
+          <button
+            type="button"
+            class="mac-tb-btn"
+            title="复制当前临时地址"
+            aria-label="复制当前临时地址"
+            @click="copyCurrentTemp"
+          >
+            <Icon :name="copiedTempHeader ? 'check' : 'copy'" :size="14" />
+          </button>
+          <button
+            type="button"
+            class="mac-tb-btn"
+            title="更多操作（凭证 / 移除 / 销毁）"
+            aria-label="临时邮箱更多操作"
+            @click="openTempHeaderMore"
+          >
+            <Icon name="more" :size="14" />
+          </button>
+        </template>
+
+        <button
+          type="button"
+          class="mac-tb-btn filter-btn"
+          :class="{ active: s.unreadOnly }"
+          :aria-pressed="s.unreadOnly"
+          :title="s.unreadOnly ? '取消未读筛选 (U)' : '仅查看未读邮件 (U)'"
+          aria-label="仅查看未读邮件"
+          @click="s.unreadOnly = !s.unreadOnly"
+        >
+          <Icon :name="s.unreadOnly ? 'filter-filled' : 'filter'" :size="15" />
+        </button>
+
+        <button
+          type="button"
+          class="mac-tb-btn sort-toggle-btn"
+          :class="{ active: s.sortAsc }"
           :aria-pressed="s.sortAsc"
           :title="
             s.sortAsc
@@ -539,8 +492,108 @@ async function finish() {
           aria-label="切换排序顺序"
           @click="s.sortAsc = !s.sortAsc"
         >
-          <span>{{ s.sortAsc ? "最早" : "最新" }}</span>
           <Icon :name="s.sortAsc ? 'sort-asc' : 'sort-desc'" :size="15" />
+        </button>
+
+        <button
+          v-if="visibleUnreadCount > 0 && !s.batchMode"
+          type="button"
+          class="mac-tb-btn"
+          :disabled="s.batchBusy"
+          :title="`将当前列表 ${visibleUnreadCount} 封未读全部标为已读`"
+          aria-label="全部标为已读"
+          @click="markAllVisibleRead"
+        >
+          <Icon name="check-double" :size="15" />
+        </button>
+
+        <button
+          v-if="visible.length > 0 || s.batchMode"
+          type="button"
+          class="mac-tb-btn"
+          :class="{ active: s.batchMode }"
+          :title="
+            s.batchMode
+              ? '退出批量管理 (Esc)'
+              : '批量管理邮件（支持 Ctrl/Shift 多选）'
+          "
+          aria-label="批量管理"
+          :aria-pressed="s.batchMode"
+          @click="toggleBatchMode"
+        >
+          <Icon name="check-square" :size="14" />
+        </button>
+
+        <button
+          type="button"
+          class="mac-tb-btn"
+          :title="lastSyncText"
+          aria-label="同步刷新邮件"
+          :disabled="s.loading"
+          @click="refresh()"
+        >
+          <Icon name="refresh" :size="14" :class="{ spin: s.loading }" />
+        </button>
+      </div>
+    </header>
+
+    <!-- Teleported macOS Toolbar Search Field inside Unified Reader Toolbar -->
+    <Teleport defer to="#mail-search">
+      <div
+        class="search-well"
+        @click.self="searchBox?.focus()"
+      >
+        <Icon name="search" :size="14" />
+        <input
+          ref="searchBox"
+          v-model="s.search"
+          aria-label="搜索邮件"
+          aria-keyshortcuts="Control+k"
+          placeholder="搜索"
+          @focus="onSearchFocus"
+          title="回车搜索历史邮件，↓ 定位首条结果，↑ 定位末条结果"
+          @keydown="onSearchKeydown"
+        />
+        <button
+          v-if="s.search"
+          type="button"
+          class="clear-search"
+          aria-label="清空搜索"
+          @click="
+            s.search = '';
+            searchBox?.focus();
+          "
+        >
+          <Icon name="close" :size="11" />
+        </button>
+        <kbd v-else aria-hidden="true">Ctrl K</kbd>
+      </div>
+    </Teleport>
+
+    <!-- Contextual Apple Mail Filter / Batch Strips (only appear when active) -->
+    <div v-if="s.unreadOnly || s.sortAsc || s.batchMode" class="list-subbars">
+      <div v-if="(s.unreadOnly || s.sortAsc) && !s.batchMode" class="list-filter-strip">
+        <span class="list-filter-label">
+          <Icon name="filter" :size="12" />
+          <span>
+            {{
+              s.unreadOnly && s.sortAsc
+                ? "已筛选：未读 · 最早优先"
+                : s.unreadOnly
+                  ? "已筛选：仅未读邮件"
+                  : "排序：最早优先"
+            }}
+          </span>
+        </span>
+        <button
+          type="button"
+          class="ghost list-filter-clear"
+          @click="
+            s.unreadOnly = false;
+            s.sortAsc = false;
+          "
+        >
+          重置
         </button>
       </div>
 
@@ -570,7 +623,7 @@ async function finish() {
             title="将选中邮件标为已读"
             @click="batchMarkRead()"
           >
-            <Icon name="check" :size="13" />
+            <Icon name="check" :size="12" />
             <span>已读</span>
           </button>
           <button
@@ -580,18 +633,18 @@ async function finish() {
             title="批量删除选中邮件"
             @click="batchDelete"
           >
-            <Icon name="trash" :size="13" />
+            <Icon name="trash" :size="12" />
             <span>删除</span>
           </button>
           <button
             type="button"
-            class="icon-btn"
-            style="width: 26px; height: 26px"
+            class="mac-tb-btn"
+            style="width: 24px; height: 24px"
             title="退出批量管理 (Esc)"
             aria-label="退出批量管理"
             @click="exitBatchMode"
           >
-            <Icon name="close" :size="13" />
+            <Icon name="close" :size="12" />
           </button>
         </div>
       </div>

@@ -1250,8 +1250,8 @@ describe("MuxMail stability & isolation regressions", () => {
     const overlayZ = Number(css.match(/\.overlay\s*\{[\s\S]*?z-index:\s*(\d+)/)?.[1]);
     assert.ok(pillZ > 0 && overlayZ > 0 && pillZ < overlayZ, "draft pill must stay below modal overlay");
     assert.ok(
-      /\.overlay\s*\{[\s\S]*?inset:\s*40px 0 0;/.test(css),
-      "overlay top inset must align cleanly with 40px titlebar",
+      /\.overlay\s*\{[\s\S]*?inset:\s*52px 0 0;/.test(css),
+      "overlay top inset must align cleanly with 52px unified toolbar",
     );
   });
 });

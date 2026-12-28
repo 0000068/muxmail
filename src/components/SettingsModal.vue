@@ -56,6 +56,8 @@ const activeNavIdx = computed(() =>
   ),
 );
 
+const activeNavLabel = computed(() => navItems[activeNavIdx.value]?.[1] || "设置");
+
 const activeThemeIdx = computed(() =>
   Math.max(
     0,
@@ -177,20 +179,9 @@ function clear() {
       aria-modal="true"
       aria-label="设置"
     >
-      <header class="modal-head settings-head">
-        <h2>设置</h2>
-        <button
-          type="button"
-          class="icon-btn"
-          aria-label="关闭设置"
-          @click="s.settings = false"
-        >
-          <Icon name="close" :size="16" />
-        </button>
-      </header>
-
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="设置分类">
+          <div class="settings-nav-title">设置</div>
           <div
             ref="settingsNav"
             class="settings-nav-list"
@@ -213,7 +204,7 @@ function clear() {
               @click="s.settingsTab = key"
             >
               <span class="settings-symbol" :class="key">
-                <Icon :name="icon" :size="15" />
+                <Icon :name="icon" :size="13" />
               </span>
               <span>{{ label }}</span>
               <i
@@ -224,12 +215,25 @@ function clear() {
           </div>
 
           <div class="settings-nav-foot">
-            <strong style="color: var(--salt-sub-text)">MuxMail</strong>
-            <span>v{{ APP_VERSION }} · 纯本地零遥测</span>
+            <strong>MuxMail</strong>
+            <span>v{{ APP_VERSION }} · 本地零遥测</span>
           </div>
         </nav>
 
-        <div :key="s.settingsTab" class="settings-body scroll">
+        <div class="settings-main">
+          <header class="settings-head">
+            <h2>{{ activeNavLabel }}</h2>
+            <button
+              type="button"
+              class="mac-tb-btn"
+              aria-label="关闭设置"
+              @click="s.settings = false"
+            >
+              <Icon name="close" :size="15" />
+            </button>
+          </header>
+
+          <div :key="s.settingsTab" class="settings-body scroll">
           <!-- Tab 1: Connections -->
           <div
             v-if="s.settingsTab === 'connections'"
@@ -821,6 +825,7 @@ function clear() {
                 </div>
               </div>
             </section>
+          </div>
           </div>
         </div>
       </div>

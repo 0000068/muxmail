@@ -9,15 +9,20 @@ import {
   makeBox,
   open,
   openCompose,
+  openGuide,
   openSettings,
   registerMenuDismisser,
   s,
   starredCount,
   unreadCounts,
 } from "../stores/app";
+import AppLogo from "./AppLogo.vue";
 import Icon from "./Icon.vue";
 
-const props = defineProps<{ overlay?: boolean }>();
+const props = defineProps<{
+  overlay?: boolean;
+  inertChrome?: boolean;
+}>();
 
 const genRef = ref<HTMLElement>();
 const copiedBox = ref("");
@@ -55,8 +60,8 @@ function toggleGenMenu() {
   const rect = genRef.value?.getBoundingClientRect();
   if (rect) {
     const hasClearAll = (s.cfg.tempMail?.mailboxes.length ?? 0) >= 2;
-    const estH = hasClearAll ? 204 : 162;
-    const width = Math.max(198, Math.round(rect.width));
+    const estH = hasClearAll ? 196 : 156;
+    const width = Math.max(196, Math.round(rect.width));
     const showUp = window.innerHeight - rect.bottom < estH + 12 && rect.top > estH + 12;
     genMenuStyle.value = showUp
       ? {
@@ -67,7 +72,7 @@ function toggleGenMenu() {
         }
       : {
           left: `${Math.max(8, rect.left)}px`,
-          top: `${Math.max(46, rect.bottom + 6)}px`,
+          top: `${Math.max(56, rect.bottom + 6)}px`,
           width: `${width}px`,
           transformOrigin: "top left",
         };
@@ -133,31 +138,48 @@ onBeforeUnmount(() => {
     aria-label="邮局导航"
   >
     <div class="nav-rail-inner">
-      <div v-if="s.cfg.cloudMail" class="rail-cta">
-        <button
-          type="button"
-          class="rail-compose-btn"
-          title="撰写新邮件 (Ctrl+N)"
-          @click="openCompose()"
-        >
-          <Icon name="edit" :size="17" />
-          <span>写邮件</span>
-          <kbd aria-hidden="true">Ctrl N</kbd>
-        </button>
-      </div>
+      <!-- Unified 52px Sidebar Top Header -->
+      <header class="rail-topbar" data-tauri-drag-region>
+        <div class="rail-brand" data-tauri-drag-region>
+          <AppLogo :size="20" />
+          <strong>MuxMail</strong>
+        </div>
+        <div class="rail-topbar-acts" :inert="props.inertChrome">
+          <button
+            v-if="s.cfg.cloudMail"
+            type="button"
+            class="mac-tb-btn"
+            title="撰写新邮件 (Ctrl+N)"
+            aria-label="撰写新邮件"
+            @click="openCompose()"
+          >
+            <Icon name="edit" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="mac-tb-btn titlebar-menu"
+            :aria-expanded="s.sidebarOpen"
+            title="收起导航栏"
+            aria-label="收起导航栏"
+            @click="s.sidebarOpen = false"
+          >
+            <Icon name="sidebar" :size="16" />
+          </button>
+        </div>
+      </header>
 
       <div class="rail-scroll scroll">
         <section class="rail-group">
-          <div class="rail-head"><span class="rail-title">邮箱</span></div>
+          <div class="rail-head"><span class="rail-title">个人收藏</span></div>
           <button
             type="button"
             class="rail-item"
             :class="{ active: s.filter === 'all' }"
             @click="filter('all')"
           >
-            <Icon name="inbox" :size="17" />
+            <Icon name="inbox" :size="15" />
             <span class="rail-label">全部收件箱</span>
-            <span v-if="unreadCounts.all > 0" class="rail-badge">
+            <span v-if="unreadCounts.all > 0" class="rail-count tabular">
               {{ unreadCounts.all > 99 ? "99+" : unreadCounts.all }}
             </span>
           </button>
@@ -170,11 +192,11 @@ onBeforeUnmount(() => {
           >
             <Icon
               :name="s.filter === 'starred' ? 'star-filled' : 'star'"
-              :size="16"
-              :style="{ color: 'var(--salt-star)' }"
+              :size="15"
+              class="rail-icon-star"
             />
             <span class="rail-label">收藏夹</span>
-            <span v-if="starredCount > 0" class="rail-badge subtle">
+            <span v-if="starredCount > 0" class="rail-count tabular">
               {{ starredCount > 99 ? "99+" : starredCount }}
             </span>
           </button>
@@ -186,7 +208,7 @@ onBeforeUnmount(() => {
             :class="{ active: s.filter === 'cloud' && s.kind === 1 }"
             @click="filter('cloud', null, '', 1)"
           >
-            <Icon name="send" :size="16" />
+            <Icon name="send" :size="14" />
             <span class="rail-label">已发送</span>
           </button>
         </section>
@@ -220,9 +242,9 @@ onBeforeUnmount(() => {
               }"
               @click="filter('cloud')"
             >
-              <Icon name="mail" :size="14" />
+              <Icon name="inbox" :size="15" />
               <span class="rail-label">全部主力</span>
-              <span v-if="unreadCounts.cloud > 0" class="rail-badge subtle">
+              <span v-if="unreadCounts.cloud > 0" class="rail-count tabular">
                 {{ unreadCounts.cloud > 99 ? "99+" : unreadCounts.cloud }}
               </span>
             </button>
@@ -242,7 +264,7 @@ onBeforeUnmount(() => {
               :title="a.email"
               @click="filter('cloud', a.accountId)"
             >
-              <span class="rail-dot cloud" aria-hidden="true" />
+              <Icon name="mail" :size="14" />
               <span class="rail-label rail-addr">
                 <b>{{ shortPrefix(a.email) }}</b>
                 <small>{{ shortDomain(a.email) }}</small>
@@ -253,7 +275,7 @@ onBeforeUnmount(() => {
                     ? unreadCounts.cloud
                     : unreadCounts.byAccount[a.accountId] || 0) > 0
                 "
-                class="rail-badge subtle"
+                class="rail-count tabular"
               >
                 {{
                   s.accounts.length === 1
@@ -326,10 +348,10 @@ onBeforeUnmount(() => {
               >
                 <Icon
                   name="chevron-down"
-                  :size="13"
+                  :size="12"
                   :style="{
                     transform: s.menu ? 'rotate(180deg)' : undefined,
-                    transition: 'transform 0.24s var(--ease-spring)',
+                    transition: 'transform 0.2s var(--ease-spring)',
                   }"
                 />
               </button>
@@ -342,9 +364,9 @@ onBeforeUnmount(() => {
               :class="{ active: s.filter === 'temp' && !s.address }"
               @click="filter('temp')"
             >
-              <Icon name="bolt" :size="14" :style="{ color: 'var(--salt-temp)' }" />
+              <Icon name="bolt" :size="14" class="rail-icon-temp" />
               <span class="rail-label">全部临时</span>
-              <span v-if="unreadCounts.temp > 0" class="rail-badge subtle">
+              <span v-if="unreadCounts.temp > 0" class="rail-count tabular">
                 {{ unreadCounts.temp > 99 ? "99+" : unreadCounts.temp }}
               </span>
             </button>
@@ -365,14 +387,14 @@ onBeforeUnmount(() => {
                 :title="b.invalid ? `${b.address}（凭证已失效）` : b.address"
                 @click="filter('temp', null, b.address)"
               >
-                <span class="rail-dot temp" aria-hidden="true" />
+                <Icon name="mail" :size="14" class="rail-icon-temp" />
                 <span class="rail-label rail-addr">
                   <b>{{ shortPrefix(b.address) }}</b>
                   <small>{{ shortDomain(b.address) }}</small>
                 </span>
                 <span
                   v-if="(unreadCounts.byTemp[b.address] || 0) > 0"
-                  class="rail-badge subtle"
+                  class="rail-count tabular"
                 >
                   {{ unreadCounts.byTemp[b.address] }}
                 </span>
@@ -426,16 +448,26 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="rail-foot-btn"
+          title="打开设置 (Ctrl+,)"
           @click="openSettings(s.updateInfo?.hasUpdate ? 'about' : undefined)"
         >
-          <Icon name="settings" :size="16" />
+          <Icon name="settings" :size="14" />
           <span>设置</span>
           <i v-if="s.updateInfo?.hasUpdate" class="settings-nav-dot" />
+        </button>
+        <button
+          type="button"
+          class="rail-foot-icon"
+          title="使用与自建指南"
+          aria-label="使用与自建指南"
+          @click="openGuide('start')"
+        >
+          <Icon name="book" :size="14" />
         </button>
       </footer>
     </div>
 
-    <!-- Teleported Temp Generator Menu (100% opaque, never clipped or jumbled!) -->
+    <!-- Teleported macOS Popover Menu for Temp Generator -->
     <Teleport to="body">
       <Transition name="pop">
         <div

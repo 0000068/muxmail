@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// Authentic Moriafly/SaltUI Switcher (Switcher.kt):
-// 46x26 pill track where an unchecked hollow ring morphs into a vertical bar when checked.
+// Native macOS Sequoia toggle switch (38x22 capsule with circular white knob)
 defineProps<{
   modelValue: boolean;
   label?: string;

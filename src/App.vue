@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, onMounted, onBeforeUnmount, watch } from "vue";
+import { computed, defineAsyncComponent, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api/ipc";
@@ -64,6 +64,16 @@ const system = matchMedia("(prefers-color-scheme: dark)");
 const isNarrowViewport = ref(
   typeof window !== "undefined" ? window.innerWidth < 980 : false,
 );
+const isModalOpen = computed(
+  () =>
+    Boolean(
+      s.settings ||
+        s.confirm ||
+        s.boxDialog ||
+        (s.compose && !s.composeMinimized) ||
+        s.guide,
+    ),
+);
 
 function applyTheme() {
   const resolved =
@@ -126,6 +136,11 @@ function keys(e: KeyboardEvent) {
 
   if (e.ctrlKey && !e.shiftKey) {
     const key = e.key.toLowerCase();
+    if (key === ",") {
+      e.preventDefault();
+      openSettings();
+      return;
+    }
     if (key === "k") {
       e.preventDefault();
       list.value?.focusSearch();
@@ -273,15 +288,14 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <TitleBar />
-  <div v-if="s.startupError" class="err-banner" style="margin: 10px">
+  <TitleBar v-if="!s.ready || s.onboarding" />
+  <div v-if="s.startupError" class="err-banner app-top-banner">
     <span>无法打开本地配置：{{ s.startupError }}</span>
     <button type="button" @click="resetCorruptConfig">重置配置</button>
   </div>
   <div
     v-if="!s.onboarding && (s.cfg.cloudDecryptError || s.cfg.tempDecryptError)"
-    class="err-banner"
-    style="margin: 6px 10px 0"
+    class="err-banner app-top-banner"
   >
     <span>
       {{ s.cfg.cloudDecryptError || s.cfg.tempDecryptError }}
@@ -297,7 +311,7 @@ onBeforeUnmount(() => {
       v-else-if="s.ready"
       key="workspace"
       class="workspace"
-      :class="{ 'narrow-vp': isNarrowViewport }"
+      :class="{ 'narrow-vp': isNarrowViewport, 'modal-dimmed': isModalOpen }"
     >
       <div
         v-if="isNarrowViewport && s.sidebarOpen"
@@ -305,9 +319,18 @@ onBeforeUnmount(() => {
         aria-hidden="true"
         @click="s.sidebarOpen = false"
       />
-      <NavRail :overlay="isNarrowViewport" />
-      <MailListPane ref="list" @quick-reply="reader?.focusQuickReply()" />
-      <MailReaderPane ref="reader" @shortcut="keys" />
+      <NavRail :overlay="isNarrowViewport" :inert-chrome="isModalOpen" />
+      <MailListPane
+        ref="list"
+        :narrow="isNarrowViewport"
+        :inert-chrome="isModalOpen"
+        @quick-reply="reader?.focusQuickReply()"
+      />
+      <MailReaderPane
+        ref="reader"
+        :inert-chrome="isModalOpen"
+        @shortcut="keys"
+      />
     </main>
   </Transition>
   <Transition name="modal"><SettingsModal v-if="s.settings" /></Transition>

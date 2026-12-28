@@ -394,12 +394,12 @@ function insertBodyEmoji(emoji: string) {
       aria-modal="true"
       :aria-label="s.compose.sendType === 'reply' ? '回复邮件' : '撰写新邮件'"
     >
-      <header class="modal-head">
-        <h2>{{ s.compose.sendType === "reply" ? "回复邮件" : "撰写新邮件" }}</h2>
+      <header class="compose-head">
+        <h2>{{ s.compose.sendType === "reply" ? "回复邮件" : "新建邮件" }}</h2>
         <div class="row" style="gap: 2px">
           <button
             type="button"
-            class="icon-btn"
+            class="mac-tb-btn"
             title="最小化草稿（保留内容去查看邮件）"
             aria-label="最小化草稿"
             @click="minimizeCompose"
@@ -408,32 +408,18 @@ function insertBodyEmoji(emoji: string) {
           </button>
           <button
             type="button"
-            class="icon-btn"
+            class="mac-tb-btn"
             aria-label="关闭写信窗口"
             @click="requestCloseCompose"
           >
-            <Icon name="close" :size="16" />
+            <Icon name="close" :size="15" />
           </button>
         </div>
       </header>
 
-      <div class="salt-group allow-overflow compose-fields">
-        <div class="salt-form-row">
-          <label class="salt-form-label">发件人</label>
-          <SaltSelect
-            v-if="accountOptions.length"
-            v-model="selectedAccountId"
-            :options="accountOptions"
-            placeholder="请选择发件账号"
-            aria-label="发件账号"
-          />
-          <span v-else class="muted" style="font-size: 13px">
-            {{ s.cfg.cloudMail?.email || "暂无可用发件账号" }}
-          </span>
-        </div>
-
-        <div class="salt-form-row">
-          <label class="salt-form-label" for="compose-to">收件人</label>
+      <div class="compose-fields">
+        <div class="compose-field-row">
+          <label class="compose-field-label" for="compose-to">收件人：</label>
           <div class="compose-to-wrap">
             <input
               id="compose-to"
@@ -465,8 +451,8 @@ function insertBodyEmoji(emoji: string) {
           </div>
         </div>
 
-        <div v-if="showCc" class="salt-form-row">
-          <label class="salt-form-label" for="compose-cc">抄送</label>
+        <div v-if="showCc" class="compose-field-row">
+          <label class="compose-field-label" for="compose-cc">抄送：</label>
           <input
             id="compose-cc"
             v-model="s.compose.cc"
@@ -477,8 +463,8 @@ function insertBodyEmoji(emoji: string) {
           />
         </div>
 
-        <div v-if="showBcc" class="salt-form-row">
-          <label class="salt-form-label" for="compose-bcc">密送</label>
+        <div v-if="showBcc" class="compose-field-row">
+          <label class="compose-field-label" for="compose-bcc">密送：</label>
           <input
             id="compose-bcc"
             v-model="s.compose.bcc"
@@ -489,8 +475,8 @@ function insertBodyEmoji(emoji: string) {
           />
         </div>
 
-        <div class="salt-form-row">
-          <label class="salt-form-label" for="compose-subject">主题</label>
+        <div class="compose-field-row">
+          <label class="compose-field-label" for="compose-subject">主题：</label>
           <input
             id="compose-subject"
             v-model="s.compose.subject"
@@ -499,11 +485,25 @@ function insertBodyEmoji(emoji: string) {
             @input="touchComposeDraft()"
           />
         </div>
+
+        <div class="compose-field-row">
+          <label class="compose-field-label">发件人：</label>
+          <SaltSelect
+            v-if="accountOptions.length"
+            v-model="selectedAccountId"
+            :options="accountOptions"
+            placeholder="请选择发件账号"
+            aria-label="发件账号"
+          />
+          <span v-else class="muted" style="font-size: 13px">
+            {{ s.cfg.cloudMail?.email || "暂无可用发件账号" }}
+          </span>
+        </div>
       </div>
 
       <div
         v-if="sameDomainTempHits.length"
-        class="inline-warn-banner"
+        class="inline-warn-banner compose-banner"
         role="status"
       >
         <Icon name="alert" :size="14" />
@@ -514,8 +514,7 @@ function insertBodyEmoji(emoji: string) {
 
       <div
         v-if="s.compose.forwardedAttachmentNote"
-        class="cache-banner"
-        style="margin: 0"
+        class="cache-banner compose-banner"
       >
         <span class="row" style="gap: 6px">
           <Icon name="paperclip" :size="13" />
@@ -523,7 +522,7 @@ function insertBodyEmoji(emoji: string) {
         </span>
       </div>
 
-      <div class="salt-card compose-editor">
+      <div class="compose-editor">
         <textarea
           ref="bodyInput"
           v-model="s.compose.text"
@@ -558,11 +557,11 @@ function insertBodyEmoji(emoji: string) {
         </small>
       </div>
 
-      <p v-if="formError" class="error" style="font-size: var(--text-control)">
+      <p v-if="formError" class="error compose-error">
         {{ formError }}
       </p>
 
-      <div v-if="uncertainSend" class="uncertain-banner">
+      <div v-if="uncertainSend" class="uncertain-banner compose-banner">
         <div class="uncertain-copy">
           <strong>发送结果待确认（草稿与附件已保留）</strong>
           <small :class="{ error: sentCheckError }">
@@ -576,7 +575,7 @@ function insertBodyEmoji(emoji: string) {
           <button
             type="button"
             class="tonal"
-            style="height: 28px; font-size: 12px"
+            style="height: 26px; font-size: 12px"
             :disabled="checkingSent"
             @click="checkSentMailbox"
           >
@@ -585,7 +584,7 @@ function insertBodyEmoji(emoji: string) {
           <button
             type="button"
             class="ghost"
-            style="height: 28px; font-size: 12px"
+            style="height: 26px; font-size: 12px"
             @click="goToSentView"
           >
             最小化看已发送
@@ -609,7 +608,7 @@ function insertBodyEmoji(emoji: string) {
           >
             <Icon
               :name="readingFiles > 0 ? 'refresh' : 'paperclip'"
-              :size="14"
+              :size="13"
               :class="{ spin: readingFiles > 0 }"
             />
             <span>{{ readingFiles > 0 ? "读取附件中…" : "添加附件" }}</span>
@@ -633,7 +632,7 @@ function insertBodyEmoji(emoji: string) {
           >
             <Icon
               :name="s.sending ? 'refresh' : 'send'"
-              :size="14"
+              :size="13"
               :class="{ spin: s.sending }"
             />
             <span>{{ s.sending ? "发送中…" : "发送邮件" }}</span>

@@ -67,7 +67,7 @@ function toggle() {
         }
       : {
           left: `${left}px`,
-          top: `${Math.max(46, rect.bottom + 8)}px`,
+          top: `${Math.max(56, rect.bottom + 8)}px`,
           transformOrigin: "top left",
         };
   }

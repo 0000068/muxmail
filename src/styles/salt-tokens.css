@@ -1,318 +1,377 @@
-/* Shared surfaces and actions for both desktop themes. */
+/* Native macOS Sequoia-inspired semantic token system for MuxMail */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  /* Prefer the platform UI family, with explicit Chinese fallbacks. */
-  --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
-    "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
-    system-ui, sans-serif;
-  --text-caption: 12px;
+
+  /* Platform UI font stack tuned for crisp rendering on Windows & macOS */
+  --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+
+  /* macOS built-in typographic scale (13px base control/body) */
+  --text-micro: 11px;
+  --text-caption: 11.5px;
   --text-control: 13px;
-  --text-body: 14px;
-  --text-reading: 15px;
-  --rail-width: 214px;
-  --rail-bg: #e9f0fb;
-  --window-edge: #ffffffc9;
-  --toolbar: #f7f8fbe8;
-  --tool-surface: #ffffffc9;
-  --tool-shadow: 0 0 0 1px #17213412, 0 1px 3px #1721340b, inset 0 1px 0 #fffd;
-  --focus-ring: 0 0 0 3px var(--salt-highlight-ring);
-  --rail-surface: radial-gradient(ellipse 100% 55% at 0 48%, #d6e8ffc2, transparent 75%), linear-gradient(var(--rail-bg), #f0eef9 76%, #e6eef8);
-  --rail-selection: #3572c81f;
-  --mail-selection: #0663ce;
-  --setup-tint: #e0edff;
-  --salt-bg: #f4f5f7;
-  --salt-pane: #f4f5f7;
+  --text-body: 13.5px;
+  --text-reading: 14px;
+
+  /* Architectural layout geometry */
+  --toolbar-h: 52px;
+  --rail-width: 216px;
+
+  /* Neutral macOS Sequoia material surfaces (zero blue-purple cast) */
+  --mac-sidebar-bg: #eceef1;
+  --rail-bg: #eceef1;
+  --rail-surface: linear-gradient(180deg, #f0f1f4 0%, #eaecf0 100%);
+  --rail-selection: rgba(0, 0, 0, 0.085);
+  --rail-hover: rgba(0, 0, 0, 0.045);
+  --mac-pane-divider: rgba(0, 0, 0, 0.11);
+  --mac-toolbar-bg: rgba(255, 255, 255, 0.88);
+  --mac-toolbar-border: rgba(0, 0, 0, 0.09);
+  --mac-list-sep: rgba(0, 0, 0, 0.075);
+
+  --window-edge: rgba(255, 255, 255, 0.82);
+  --toolbar: rgba(246, 246, 248, 0.92);
+  --tool-surface: linear-gradient(180deg, #ffffff 0%, #f8f8fa 100%);
+  --tool-shadow:
+    0 0.5px 1px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.28);
+
+  --mail-selection: #0063e1;
+  --mail-selection-bg: linear-gradient(180deg, #0b6fec 0%, #005fd6 100%);
+  --mail-selection-unfocused: #e5e5ea;
+  --setup-tint: rgba(0, 122, 255, 0.05);
+
+  --salt-bg: #f5f5f7;
+  --salt-pane: #f5f5f7;
   --pane-list: #ffffff;
   --salt-canvas: #ffffff;
 
-  /* Elevated surfaces & controls */
+  /* Elevated surfaces & tactile macOS controls */
   --salt-sub-bg: #ffffff;
   --salt-sub-bg-solid: #ffffff;
-  --salt-sub-bg-hover: rgba(15, 23, 42, 0.045);
-  --salt-subtle-btn: #ffffff;
-  --salt-subtle-btn-hover: #f7f9fc;
-  --salt-thumb: #fff;
-  --salt-well: rgba(15, 23, 42, 0.055);
-  --salt-well-hover: rgba(15, 23, 42, 0.095);
-  --salt-input: #f4f5f7;
+  --salt-sub-bg-hover: rgba(0, 0, 0, 0.048);
+  --salt-subtle-btn: linear-gradient(180deg, #ffffff 0%, #f7f7f9 100%);
+  --salt-subtle-btn-hover: linear-gradient(180deg, #ffffff 0%, #f0f0f4 100%);
+  --salt-thumb: #ffffff;
+  --salt-well: rgba(0, 0, 0, 0.055);
+  --salt-well-hover: rgba(0, 0, 0, 0.09);
+  --salt-input: rgba(0, 0, 0, 0.048);
   --salt-input-focus: #ffffff;
-  --salt-popup: #ffffff;
-  --salt-popup-solid: #ffffff;
-  --salt-popup-border: rgba(15, 23, 42, 0.09);
-  --salt-modal-bg: #f4f5f7;
+  --salt-popup: rgba(249, 249, 251, 0.94);
+  --salt-popup-solid: #fafafc;
+  --salt-popup-border: rgba(0, 0, 0, 0.12);
+  --salt-modal-bg: #f5f5f7;
   --salt-modal-card: #ffffff;
-  --salt-glass: rgba(255, 255, 255, 0.86);
-  --glass-bar-bg: rgba(255, 255, 255, 0.84);
-  --chat-fade-end: #f6f7f9;
-  --salt-scrim: rgba(15, 23, 42, 0.34);
+  --salt-glass: rgba(255, 255, 255, 0.88);
+  --glass-bar-bg: rgba(255, 255, 255, 0.88);
+  --chat-fade-end: #f5f5f7;
+  --salt-scrim: rgba(0, 0, 0, 0.24);
 
-  --salt-primary-bg: #0065d8;
-  --salt-primary-bg-solid: #0065d8;
-  --salt-primary-bg-hover: #0055ba;
-  --salt-primary-fg: #fff;
+  /* Apple System Blue primary & accent */
+  --salt-primary-bg: linear-gradient(180deg, #1b88ff 0%, #0070f3 100%);
+  --salt-primary-bg-solid: #007aff;
+  --salt-primary-bg-hover: linear-gradient(180deg, #0a7df7 0%, #0062d9 100%);
+  --salt-primary-fg: #ffffff;
 
-  --salt-highlight: #0072ee;
-  --salt-highlight-hover: #005cc5;
-  --salt-highlight-text: #0059bf;
-  --salt-highlight-soft: #0072ee18;
-  --salt-highlight-soft-hover: #0072ee26;
-  --salt-highlight-ring: #0072ee33;
-  --salt-selected: #e3efff;
-  --salt-selected-subtle: #f4f6ff;
+  --salt-highlight: #007aff;
+  --salt-highlight-hover: #0066dc;
+  --salt-highlight-text: #0066cc;
+  --salt-highlight-soft: rgba(0, 122, 255, 0.11);
+  --salt-highlight-soft-hover: rgba(0, 122, 255, 0.18);
+  --salt-highlight-ring: rgba(0, 122, 255, 0.28);
+  --salt-selected: #e3f0ff;
+  --salt-selected-subtle: #f2f7ff;
 
-  /* Text on light surfaces */
-  --salt-text: #1b1c20;
-  --salt-sub-text: #444852;
-  --salt-tertiary-text: #585e69;
+  /* Text hierarchy on light surfaces (verified >= 5.0:1) */
+  --salt-text: #1d1d1f;
+  --salt-sub-text: #515155;
+  --salt-tertiary-text: #6e6e73;
 
-  /* Quiet Architectural Hairlines */
-  --salt-stroke: rgba(15, 23, 42, 0.085);
-  --salt-stroke-strong: rgba(15, 23, 42, 0.16);
-  --salt-divider: rgba(15, 23, 42, 0.10);
+  /* Crisp macOS hairlines */
+  --salt-stroke: rgba(0, 0, 0, 0.09);
+  --salt-stroke-strong: rgba(0, 0, 0, 0.16);
+  --salt-divider: rgba(0, 0, 0, 0.085);
 
-  /* Refined Semantic Palette */
-  --salt-danger: #b52c25;
-  --salt-danger-soft: rgba(208, 56, 48, 0.1);
-  --salt-success: #106f40;
-  --salt-success-soft: rgba(22, 128, 75, 0.12);
-  --salt-warning: #8b5100;
-  --salt-warning-soft: rgba(168, 100, 14, 0.12);
-  --salt-star: #d98c12;
-  --salt-star-soft: rgba(217, 140, 18, 0.14);
-  --salt-temp: #066e65;
-  --salt-temp-soft: rgba(14, 130, 119, 0.11);
-  --salt-chip-bg: rgba(15, 23, 42, 0.055);
-  --salt-chip-fg: #3e4756;
+  /* Apple semantic colors */
+  --salt-danger: #d92d20;
+  --salt-danger-soft: rgba(217, 45, 32, 0.11);
+  --salt-success: #16794b;
+  --salt-success-soft: rgba(22, 121, 75, 0.12);
+  --salt-warning: #9a5b00;
+  --salt-warning-soft: rgba(180, 108, 0, 0.12);
+  --salt-star: #e59300;
+  --salt-star-soft: rgba(229, 147, 0, 0.14);
+  --salt-temp: #0b7a75;
+  --salt-temp-soft: rgba(11, 122, 117, 0.11);
+  --salt-chip-bg: rgba(0, 0, 0, 0.055);
+  --salt-chip-fg: #515155;
 
-  /* Telegram Conversation Stage & Bubbles (Light) */
-  --chat-canvas: #f6f7f9;
+  /* Apple Mail Thread Stack Stage (Light) */
+  --chat-canvas: #f5f5f7;
   --chat-in-bg: #ffffff;
-  --chat-in-fg: #1b1c20;
+  --chat-in-fg: #1d1d1f;
   --chat-in-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.065),
-    0 0 0 0.5px rgba(15, 23, 42, 0.055);
-  --chat-out-bg: #0065d8;
-  --chat-out-fg: #ffffff;
-  --chat-out-meta: #fff;
+    0 1px 2px rgba(0, 0, 0, 0.045),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09);
+  --chat-out-bg: #fafcff;
+  --chat-out-fg: #1d1d1f;
+  --chat-out-meta: #6e6e73;
   --chat-out-shadow:
-    0 2px 6px rgba(27, 94, 201, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --chat-date-bg: rgba(255, 255, 255, 0.84);
-  --chat-date-fg: #475569;
-  --chat-date-border: rgba(15, 23, 42, 0.07);
-  --chat-emoji-meta-bg: rgba(15, 23, 42, 0.48);
+    0 1px 2px rgba(0, 0, 0, 0.045),
+    0 0 0 0.5px rgba(0, 122, 255, 0.22);
+  --chat-date-bg: rgba(255, 255, 255, 0.9);
+  --chat-date-fg: #6e6e73;
+  --chat-date-border: rgba(0, 0, 0, 0.08);
+  --chat-emoji-meta-bg: rgba(0, 0, 0, 0.56);
   --chat-dock-bg: #ffffff;
-  --chat-dock-strip: #f8fafd;
+  --chat-dock-strip: #f8f8fa;
   --chat-dock-shadow:
-    0 6px 22px rgba(15, 23, 42, 0.08),
-    0 1px 3px rgba(15, 23, 42, 0.04),
-    0 0 0 1px rgba(15, 23, 42, 0.075);
+    0 2px 8px rgba(0, 0, 0, 0.05),
+    0 0 0 0.5px rgba(0, 0, 0, 0.14);
 
-  /* Crisp Micro-Depth Shadows */
-  --salt-shadow-sm: 0 0 0 1px rgba(15, 23, 42, 0.08);
+  /* Native macOS tactile micro-bevel shadows */
+  --salt-shadow-sm: 0 0 0 0.5px rgba(0, 0, 0, 0.11);
   --salt-shadow-btn:
-    0 0 0 1px rgba(15, 23, 42, 0.09),
-    0 1px 2px rgba(15, 23, 42, 0.04);
+    0 0.5px 1px rgba(0, 0, 0, 0.13),
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
   --salt-shadow-btn-hover:
-    0 0 0 1px rgba(15, 23, 42, 0.15),
-    0 2px 4px rgba(15, 23, 42, 0.06);
-  --salt-shadow-primary: 0 2px 4px #0065cb26;
-  --salt-shadow-primary-hover: 0 3px 8px #0065cb33;
+    0 1px 2px rgba(0, 0, 0, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.95);
+  --salt-shadow-primary:
+    0 0.5px 1px rgba(0, 56, 136, 0.36),
+    0 0 0 0.5px rgba(0, 88, 204, 0.35),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
+  --salt-shadow-primary-hover:
+    0 1px 3px rgba(0, 56, 136, 0.4),
+    0 0 0 0.5px rgba(0, 82, 194, 0.45),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.32);
   --salt-shadow-stage: none;
   --salt-shadow-card:
-    0 0 0 1px rgba(15, 23, 42, 0.075),
-    0 1px 3px rgba(15, 23, 42, 0.035);
-  --salt-shadow-selected: inset 0 0 0 1px rgba(33, 103, 218, 0.16);
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 1px 2px rgba(0, 0, 0, 0.035);
+  --salt-shadow-selected: inset 0 0 0 1px rgba(0, 122, 255, 0.24);
   --salt-shadow-pop:
-    0 0 0 1px var(--salt-popup-border),
-    0 14px 38px rgba(15, 23, 42, 0.15),
-    0 2px 8px rgba(15, 23, 42, 0.06);
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 12px 32px rgba(0, 0, 0, 0.16),
+    0 2px 6px rgba(0, 0, 0, 0.08);
   --salt-shadow-modal:
-    0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 24px 64px rgba(15, 23, 42, 0.2),
-    0 4px 14px rgba(15, 23, 42, 0.06);
+    0 0 0 0.5px rgba(0, 0, 0, 0.14),
+    0 22px 60px rgba(0, 0, 0, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.08);
   --salt-shadow-thumb:
-    0 0 0 1px rgba(15, 23, 42, 0.06),
-    0 1px 3px rgba(15, 23, 42, 0.07);
+    0 0.5px 1px rgba(0, 0, 0, 0.14),
+    0 1px 2.5px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
 
-  /* Crisp Radii */
-  --salt-radius-sm: 6px;
-  --salt-radius-btn: 8px;
-  --salt-radius-card: 12px;
-  --salt-radius-modal: 16px;
+  /* Crisp macOS radii */
+  --salt-radius-sm: 5px;
+  --salt-radius-btn: 6px;
+  --salt-radius-card: 10px;
+  --salt-radius-modal: 12px;
   --salt-radius-pill: 999px;
 
   /* Motion */
-  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.2, 0.85, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --rail-bg: #2b303a;
-  --window-edge: #ffffff12;
-  --toolbar: #26272bf2;
-  --tool-surface: #ffffff0d;
-  --tool-shadow: 0 0 0 1px #ffffff12, 0 1px 3px #0002, inset 0 1px 0 #ffffff0c;
-  --rail-surface: radial-gradient(ellipse 100% 55% at 0 48%, #30446977, transparent 76%), linear-gradient(var(--rail-bg), #2a2933 76%, #292e36);
-  --rail-selection: #80b6ff30;
-  --mail-selection: #095ec4;
-  --setup-tint: #20324b;
-  --salt-bg: #202124;
-  --salt-pane: #202124;
-  --pane-list: #1c1c1e;
+
+  /* Pure neutral macOS Sequoia Dark charcoal (zero muddy blue cast) */
+  --mac-sidebar-bg: #252527;
+  --rail-bg: #252527;
+  --rail-surface: linear-gradient(180deg, #272729 0%, #232325 100%);
+  --rail-selection: rgba(255, 255, 255, 0.115);
+  --rail-hover: rgba(255, 255, 255, 0.055);
+  --mac-pane-divider: rgba(0, 0, 0, 0.72);
+  --mac-toolbar-bg: rgba(30, 30, 32, 0.9);
+  --mac-toolbar-border: rgba(0, 0, 0, 0.62);
+  --mac-list-sep: rgba(255, 255, 255, 0.065);
+
+  --window-edge: rgba(255, 255, 255, 0.08);
+  --toolbar: rgba(38, 38, 41, 0.94);
+  --tool-surface: linear-gradient(180deg, #3c3c40 0%, #343438 100%);
+  --tool-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.65),
+    0 1px 1.5px rgba(0, 0, 0, 0.28);
+  --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.35);
+
+  --mail-selection: #0a60c6;
+  --mail-selection-bg: linear-gradient(180deg, #106de0 0%, #0959bc 100%);
+  --mail-selection-unfocused: #3a3a3e;
+  --setup-tint: rgba(10, 132, 255, 0.07);
+
+  --salt-bg: #1e1e20;
+  --salt-pane: #1e1e20;
+  --pane-list: #1e1e20;
   --salt-canvas: #1c1c1e;
 
-  /* Elevated surfaces & controls */
-  --salt-sub-bg: #2c2c2e;
-  --salt-sub-bg-solid: #2c2c30;
-  --salt-sub-bg-hover: rgba(255, 255, 255, 0.06);
-  --salt-subtle-btn: #343439;
-  --salt-subtle-btn-hover: #404046;
-  --salt-thumb: #505055;
-  --salt-well: rgba(255, 255, 255, 0.065);
-  --salt-well-hover: rgba(255, 255, 255, 0.11);
-  --salt-input: #ffffff14;
-  --salt-input-focus: #37373b;
-  --salt-popup: #303035;
-  --salt-popup-solid: #303035;
-  --salt-popup-border: rgba(255, 255, 255, 0.1);
-  --salt-modal-bg: #242426;
-  --salt-modal-card: #303034;
-  --salt-glass: rgba(29, 33, 41, 0.86);
-  --glass-bar-bg: rgba(29, 33, 41, 0.82);
-  --chat-fade-end: #19191c;
-  --salt-scrim: rgba(7, 9, 13, 0.62);
+  /* Elevated surfaces & tactile macOS dark controls */
+  --salt-sub-bg: #28282b;
+  --salt-sub-bg-solid: #28282b;
+  --salt-sub-bg-hover: rgba(255, 255, 255, 0.065);
+  --salt-subtle-btn: linear-gradient(180deg, #3e3e42 0%, #353539 100%);
+  --salt-subtle-btn-hover: linear-gradient(180deg, #48484d 0%, #3e3e42 100%);
+  --salt-thumb: #58585d;
+  --salt-well: rgba(255, 255, 255, 0.075);
+  --salt-well-hover: rgba(255, 255, 255, 0.12);
+  --salt-input: rgba(255, 255, 255, 0.07);
+  --salt-input-focus: #2c2c2f;
+  --salt-popup: rgba(42, 42, 45, 0.94);
+  --salt-popup-solid: #2a2a2d;
+  --salt-popup-border: rgba(255, 255, 255, 0.13);
+  --salt-modal-bg: #1e1e20;
+  --salt-modal-card: #28282b;
+  --salt-glass: rgba(36, 36, 39, 0.9);
+  --glass-bar-bg: rgba(30, 30, 32, 0.9);
+  --chat-fade-end: #161618;
+  --salt-scrim: rgba(0, 0, 0, 0.54);
 
-  /* Primary: Refined Sapphire Cobalt */
-  --salt-primary-bg: linear-gradient(180deg, #2566cd 0%, #1f5bb8 100%);
-  --salt-primary-bg-solid: #2861bd;
-  --salt-primary-bg-hover: linear-gradient(180deg, #2e6cd0 0%, #2861bd 100%);
+  /* Apple Dark System Blue */
+  --salt-primary-bg: linear-gradient(180deg, #1d8dff 0%, #0a74ec 100%);
+  --salt-primary-bg-solid: #0a84ff;
+  --salt-primary-bg-hover: linear-gradient(180deg, #2e97ff 0%, #1580f5 100%);
   --salt-primary-fg: #ffffff;
 
-  /* Luminous Sapphire Accent */
-  --salt-highlight: #5aabff;
-  --salt-highlight-hover: #73a6f6;
-  --salt-highlight-text: #8ac6ff;
-  --salt-highlight-soft: rgba(91, 150, 242, 0.16);
-  --salt-highlight-soft-hover: rgba(91, 150, 242, 0.24);
-  --salt-highlight-ring: rgba(91, 150, 242, 0.26);
-  --salt-selected: #223c5d;
-  --salt-selected-subtle: #202e42;
+  --salt-highlight: #0a84ff;
+  --salt-highlight-hover: #3399ff;
+  --salt-highlight-text: #4da6ff;
+  --salt-highlight-soft: rgba(10, 132, 255, 0.17);
+  --salt-highlight-soft-hover: rgba(10, 132, 255, 0.25);
+  --salt-highlight-ring: rgba(10, 132, 255, 0.34);
+  --salt-selected: #1b3657;
+  --salt-selected-subtle: #232b36;
 
-  /* Text on dark surfaces */
-  --salt-text: #f3f4f7;
-  --salt-sub-text: #d1d3da;
-  --salt-tertiary-text: #b4b8c3;
+  /* Text hierarchy on dark surfaces (verified >= 5.1:1) */
+  --salt-text: #f2f2f7;
+  --salt-sub-text: #aeaeb2;
+  --salt-tertiary-text: #8e8e93;
 
-  /* Quiet Hairlines */
+  /* Hairlines */
   --salt-stroke: rgba(255, 255, 255, 0.085);
-  --salt-stroke-strong: rgba(255, 255, 255, 0.16);
-  --salt-divider: rgba(255, 255, 255, 0.105);
+  --salt-stroke-strong: rgba(255, 255, 255, 0.15);
+  --salt-divider: rgba(255, 255, 255, 0.08);
 
-  /* Refined Semantic Palette */
-  --salt-danger: #f0837b;
-  --salt-danger-soft: rgba(240, 131, 123, 0.16);
-  --salt-success: #5ed193;
-  --salt-success-soft: rgba(94, 209, 147, 0.16);
-  --salt-warning: #f0bf62;
-  --salt-warning-soft: rgba(240, 191, 98, 0.16);
-  --salt-star: #f2c057;
-  --salt-star-soft: rgba(242, 192, 87, 0.16);
-  --salt-temp: #56ccb8;
-  --salt-temp-soft: rgba(86, 204, 184, 0.15);
+  /* Apple Dark semantic colors */
+  --salt-danger: #ff6961;
+  --salt-danger-soft: rgba(255, 69, 58, 0.17);
+  --salt-success: #32d74b;
+  --salt-success-soft: rgba(48, 209, 88, 0.16);
+  --salt-warning: #ffd60a;
+  --salt-warning-soft: rgba(255, 214, 10, 0.15);
+  --salt-star: #ffcf33;
+  --salt-star-soft: rgba(255, 207, 51, 0.16);
+  --salt-temp: #40c8c0;
+  --salt-temp-soft: rgba(64, 200, 192, 0.16);
   --salt-chip-bg: rgba(255, 255, 255, 0.085);
-  --salt-chip-fg: #d6deea;
+  --salt-chip-fg: #c7c7cc;
 
-  /* Telegram Conversation Stage & Bubbles (Dark) */
-  --chat-canvas: #19191c;
-  --chat-in-bg: #2b2b2e;
-  --chat-in-fg: #f3f4f7;
+  /* Apple Mail Thread Stack Stage (Dark) */
+  --chat-canvas: #161618;
+  --chat-in-bg: #232326;
+  --chat-in-fg: #f2f2f7;
   --chat-in-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.28),
-    0 0 0 0.5px rgba(255, 255, 255, 0.075);
-  --chat-out-bg: linear-gradient(135deg, #2862ba 0%, #1f51a0 100%);
-  --chat-out-fg: #ffffff;
-  --chat-out-meta: #f2f6ff;
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.65),
+    0 1px 3px rgba(0, 0, 0, 0.24);
+  --chat-out-bg: #22262e;
+  --chat-out-fg: #f2f2f7;
+  --chat-out-meta: #aeaeb2;
   --chat-out-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --chat-date-bg: rgba(34, 39, 51, 0.9);
-  --chat-date-fg: #a7b4c7;
+    inset 0 0.5px 0 rgba(10, 132, 255, 0.24),
+    0 0 0 0.5px rgba(10, 132, 255, 0.3),
+    0 1px 3px rgba(0, 0, 0, 0.24);
+  --chat-date-bg: rgba(44, 44, 46, 0.9);
+  --chat-date-fg: #aeaeb2;
   --chat-date-border: rgba(255, 255, 255, 0.08);
-  --chat-emoji-meta-bg: rgba(15, 20, 30, 0.72);
-  --chat-dock-bg: #2b2b2e;
-  --chat-dock-strip: #1d222d;
+  --chat-emoji-meta-bg: rgba(0, 0, 0, 0.7);
+  --chat-dock-bg: #262629;
+  --chat-dock-strip: #212124;
   --chat-dock-shadow:
-    0 8px 26px rgba(0, 0, 0, 0.36),
-    0 0 0 1px rgba(255, 255, 255, 0.085);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.72),
+    0 2px 8px rgba(0, 0, 0, 0.24);
 
-  /* Crisp Dark Depth */
-  --salt-shadow-sm: 0 0 0 1px var(--salt-stroke);
+  /* Native macOS dark depth */
+  --salt-shadow-sm: 0 0 0 0.5px rgba(255, 255, 255, 0.11);
   --salt-shadow-btn:
-    0 0 0 1px rgba(255, 255, 255, 0.095),
-    0 1px 2px rgba(0, 0, 0, 0.22);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.68),
+    0 1px 1.5px rgba(0, 0, 0, 0.28);
   --salt-shadow-btn-hover:
-    0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 2px 5px rgba(0, 0, 0, 0.28);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 0.5px rgba(0, 0, 0, 0.75),
+    0 1px 2px rgba(0, 0, 0, 0.34);
   --salt-shadow-primary:
-    0 1px 3px rgba(0, 0, 0, 0.34),
-    0 4px 12px rgba(38, 97, 194, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    0 0 0 0.5px rgba(0, 0, 0, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.35);
   --salt-shadow-primary-hover:
-    0 2px 5px rgba(0, 0, 0, 0.38),
-    0 6px 16px rgba(45, 108, 209, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.3),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.4);
   --salt-shadow-stage: none;
   --salt-shadow-card:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 2px 6px rgba(0, 0, 0, 0.18);
-  --salt-shadow-selected: inset 0 0 0 1px rgba(91, 150, 242, 0.28);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.65);
+  --salt-shadow-selected: inset 0 0 0 1px rgba(10, 132, 255, 0.34);
   --salt-shadow-pop:
-    0 0 0 1px var(--salt-popup-border),
-    0 16px 42px rgba(0, 0, 0, 0.48);
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(0, 0, 0, 0.75),
+    0 16px 42px rgba(0, 0, 0, 0.54);
   --salt-shadow-modal:
-    0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 28px 70px rgba(0, 0, 0, 0.58);
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.8),
+    0 28px 72px rgba(0, 0, 0, 0.64);
   --salt-shadow-thumb:
-    0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 1px 3px rgba(0, 0, 0, 0.26);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.36);
 }
 
-/* Apple HIG Accessibility: Reduce Transparency & Increase Contrast adaptations */
+/* Apple HIG Accessibility: Reduce Transparency & Increase Contrast */
 @media (prefers-reduced-transparency: reduce) {
   :root,
   [data-theme="light"] {
+    --mac-toolbar-bg: #ffffff;
     --glass-bar-bg: #ffffff;
     --salt-glass: #ffffff;
+    --salt-popup: #ffffff;
     --chat-date-bg: #ffffff;
-    --chat-emoji-meta-bg: #1e293b;
   }
 
   [data-theme="dark"] {
-    --glass-bar-bg: #1c1c1e;
-    --salt-glass: #1c1c1e;
-    --chat-date-bg: #252b37;
-    --chat-emoji-meta-bg: #0f172a;
+    --mac-toolbar-bg: #1e1e20;
+    --glass-bar-bg: #1e1e20;
+    --salt-glass: #252527;
+    --salt-popup: #2a2a2d;
+    --chat-date-bg: #2a2a2d;
   }
 }
 
 @media (prefers-contrast: more) {
   :root,
   [data-theme="light"] {
-    --salt-stroke: rgba(15, 23, 42, 0.22);
-    --salt-stroke-strong: rgba(15, 23, 42, 0.34);
-    --salt-divider: rgba(15, 23, 42, 0.18);
-    --salt-sub-text: #27303f;
-    --salt-tertiary-text: #374151;
+    --mac-pane-divider: rgba(0, 0, 0, 0.28);
+    --salt-stroke: rgba(0, 0, 0, 0.24);
+    --salt-stroke-strong: rgba(0, 0, 0, 0.36);
+    --salt-divider: rgba(0, 0, 0, 0.22);
+    --salt-sub-text: #2c2c2e;
+    --salt-tertiary-text: #48484a;
   }
 
   [data-theme="dark"] {
-    --salt-stroke: rgba(255, 255, 255, 0.22);
-    --salt-stroke-strong: rgba(255, 255, 255, 0.34);
-    --salt-divider: rgba(255, 255, 255, 0.18);
-    --salt-sub-text: #dbe3ef;
-    --salt-tertiary-text: #b7c3d6;
+    --mac-pane-divider: rgba(255, 255, 255, 0.24);
+    --salt-stroke: rgba(255, 255, 255, 0.24);
+    --salt-stroke-strong: rgba(255, 255, 255, 0.36);
+    --salt-divider: rgba(255, 255, 255, 0.22);
+    --salt-sub-text: #d1d1d6;
+    --salt-tertiary-text: #aeaeb2;
   }
 }

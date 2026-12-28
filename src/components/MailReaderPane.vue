@@ -10,6 +10,7 @@ import {
 import MessageBody from "./MessageBody.vue";
 import EmojiPicker from "./EmojiPicker.vue";
 import Icon from "./Icon.vue";
+import TitleBar from "./TitleBar.vue";
 import {
   action,
   clearQuickDraftIfUnchanged,
@@ -61,6 +62,7 @@ import {
 import { extractSanitizedPlainText } from "../safe-mail";
 import type { UnifiedMail } from "../types/mail";
 
+const props = defineProps<{ inertChrome?: boolean }>();
 const emit = defineEmits<{ shortcut: [event: KeyboardEvent] }>();
 
 const readerRef = ref<HTMLElement>();
@@ -69,6 +71,7 @@ const forceLightPaper = ref(false);
 const copiedField = ref("");
 const quickInput = ref<HTMLTextAreaElement>();
 const quickAccount = ref<HTMLSelectElement>();
+const quickFocused = ref(false);
 const chatScroll = ref<HTMLElement>();
 const docScroll = ref<HTMLElement>();
 const isNearBottom = ref(true);
@@ -106,7 +109,13 @@ function flashCopied(tag: string) {
 }
 
 const isCompactHeader = computed(
-  () => readerWidth.value > 0 && readerWidth.value < 500,
+  () =>
+    readerWidth.value > 0 &&
+    readerWidth.value < (totalPeerCount.value > 1 ? 720 : 580),
+);
+
+const isUltraCompactHeader = computed(
+  () => readerWidth.value > 0 && readerWidth.value < 530,
 );
 
 const peerAddress = computed(() => (m.value ? peerAddressOf(m.value) : ""));
@@ -694,6 +703,23 @@ function toggleTempFooterMore(e: MouseEvent) {
   };
 }
 
+function onQuickFocusOut(e: FocusEvent) {
+  const next = e.relatedTarget as HTMLElement | null;
+  const card = e.currentTarget as HTMLElement | null;
+  if (next && (card?.contains(next) || next.closest(".emoji-pop"))) return;
+  quickFocused.value = false;
+}
+
+const quickExpanded = computed(
+  () =>
+    !useDocView.value ||
+    quickFocused.value ||
+    Boolean(quickText.value.trim()) ||
+    Boolean(replyContext.value?.needsAccountPick) ||
+    Boolean(s.uncertainSend) ||
+    quickSameDomainTempHits.value.length > 0,
+);
+
 function onDocDown(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
   if (headerMoreMenu.value && !target?.closest?.(".ctx-menu")) {
@@ -733,8 +759,172 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section ref="readerRef" class="reader">
+    <!-- Unified 52px macOS Mail Reader Toolbar (always aligned with Sidebar & List) -->
+    <header
+      class="reader-topbar"
+      :class="{ compact: isCompactHeader }"
+      data-tauri-drag-region
+    >
+      <div
+        v-if="m"
+        class="reader-topbar-acts"
+        role="group"
+        aria-label="邮件操作"
+        :inert="props.inertChrome"
+      >
+        <button
+          type="button"
+          class="mac-tb-btn danger-hover"
+          title="删除邮件 (Delete)"
+          aria-label="删除邮件"
+          @click="remove(m)"
+        >
+          <Icon name="trash" :size="15" />
+        </button>
+
+        <button
+          v-if="!isCompactHeader"
+          type="button"
+          class="mac-tb-btn"
+          :disabled="!m.unread"
+          :title="m.unread ? '标为已读 (M)' : '已读'"
+          :aria-label="m.unread ? '标为已读' : '已读'"
+          @click="mark(m)"
+        >
+          <Icon name="envelope-open" :size="15" />
+        </button>
+
+        <button
+          v-if="!isUltraCompactHeader"
+          type="button"
+          class="mac-tb-btn star-btn"
+          :class="{ starred: isStarred(m) }"
+          :title="isStarred(m) ? '取消收藏 (S)' : '收藏邮件 (S)'"
+          :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
+          @click="toggleStar(m)"
+        >
+          <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="15" />
+        </button>
+
+        <span
+          v-if="!isUltraCompactHeader && (replyContext || (!isCompactHeader && m.source === 'cloud'))"
+          class="tb-group-sep"
+          aria-hidden="true"
+        />
+
+        <button
+          v-if="replyContext"
+          type="button"
+          class="mac-tb-btn"
+          aria-label="快速回复"
+          title="快速回复 (R)"
+          @click="focusQuickReply"
+        >
+          <Icon name="reply" :size="15" />
+        </button>
+
+        <template v-if="!isCompactHeader">
+          <button
+            v-if="isUltraCompactHeader"
+            type="button"
+            class="pop-menu-item"
+            @click="
+              toggleStar(m);
+              headerMoreMenu = null;
+            "
+          >
+            <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="14" />
+            <span>{{ isStarred(m) ? "取消收藏" : "收藏邮件" }}</span>
+          </button>
+          <button
+            v-if="m.source === 'cloud'"
+            type="button"
+            class="mac-tb-btn"
+            title="转发当前邮件"
+            aria-label="转发当前邮件"
+            @click="forwardMail(m)"
+          >
+            <Icon name="forward" :size="15" />
+          </button>
+
+          <button
+            type="button"
+            class="mac-tb-btn"
+            title="复制正文"
+            aria-label="复制正文"
+            @click="copyMailBody(m)"
+          >
+            <Icon
+              :name="copiedField === `body:${keyOf(m)}` ? 'check' : 'copy'"
+              :size="14"
+            />
+          </button>
+
+          <button
+            v-if="s.resolvedTheme === 'dark' && hasAnyHtml"
+            type="button"
+            class="mac-tb-btn"
+            :title="forceLightPaper ? '切换回暗色正文' : '切换为白纸正文'"
+            aria-label="切换正文底色"
+            @click="forceLightPaper = !forceLightPaper"
+          >
+            <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="15" />
+          </button>
+        </template>
+
+        <button
+          v-else
+          type="button"
+          class="mac-tb-btn"
+          title="更多邮件操作"
+          aria-label="更多邮件操作"
+          @click="toggleHeaderMore"
+        >
+          <Icon name="more" :size="15" />
+        </button>
+
+        <div
+          v-if="totalPeerCount > 1"
+          class="chat-mode-switch mini-pills sliding"
+          role="tablist"
+          aria-label="阅读视图"
+          :style="{ '--seg-idx': s.readerMode === 'chat' ? 0 : 1 }"
+          @keydown="onModeKeydown"
+        >
+          <span class="seg-slider" aria-hidden="true" />
+          <button
+            type="button"
+            role="tab"
+            class="chat-mode-btn mini-pill"
+            :class="{ active: s.readerMode === 'chat' }"
+            :aria-selected="s.readerMode === 'chat'"
+            :tabindex="s.readerMode === 'chat' ? 0 : -1"
+            @click="setReaderMode('chat')"
+          >
+            对话
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="chat-mode-btn mini-pill"
+            :class="{ active: s.readerMode === 'single' }"
+            :aria-selected="s.readerMode === 'single'"
+            :tabindex="s.readerMode === 'single' ? 0 : -1"
+            @click="setReaderMode('single')"
+          >
+            单封
+          </button>
+        </div>
+      </div>
+
+      <div class="titlebar-drag" data-tauri-drag-region />
+
+      <div id="mail-search" :inert="props.inertChrome" />
+      <TitleBar embedded :inert-tools="props.inertChrome" />
+    </header>
+
     <div v-if="!m" key="empty" class="empty-state chat-stage mail-enter">
-      <Icon class="empty-mail-icon" name="mail" :size="54" />
+      <Icon class="empty-mail-icon" name="mail" :size="48" />
       <h2>{{ visible.length ? "未选择邮件" : "暂无邮件" }}</h2>
       <p class="empty-hint">
         {{ visible.length ? "选择左侧的邮件以查看内容" : "刷新收件箱，或切换到其他邮箱" }}
@@ -747,181 +937,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="reader-shell" :class="{ 'document-mode': useDocView }">
-      <header class="chat-header" :class="{ compact: isCompactHeader }">
-        <div v-if="useDocView" class="doc-origin">
-          <Icon :name="m.source === 'temp' ? 'bolt' : 'inbox'" :size="16" />
-          <span class="truncate">{{ m.source === "temp" ? "临时邮箱" : s.cfg.cloudMail?.label || "主力邮局" }}</span>
-        </div>
-        <div v-else class="chat-peer">
-          <span
-            class="avatar avatar-chat"
-            :style="avatarStyle(peerName, m.source === 'temp')"
-          >
-            {{ peerInitial }}
-          </span>
-          <div class="chat-peer-meta">
-            <div class="chat-peer-top">
-              <strong class="truncate">{{ peerName }}</strong>
-            </div>
-            <div class="chat-peer-sub">
-              <button
-                v-if="peerAddress"
-                type="button"
-                class="chat-peer-addr"
-                :class="{ copied: copiedField === 'peer' }"
-                title="点击复制对方邮箱地址"
-                @click="copyPeerAddr"
-              >
-                <span class="truncate">{{ peerAddress }}</span>
-                <Icon
-                  :name="copiedField === 'peer' ? 'check' : 'copy'"
-                  :size="11"
-                />
-              </button>
-              <span
-                v-if="headerChannelShort && !isCompactHeader"
-                class="chat-via truncate"
-              >
-                · {{ headerChannelShort }}
-              </span>
-              <span
-                v-if="totalPeerCount > 1 && !isCompactHeader"
-                class="chat-via tabular"
-              >
-                · {{ totalPeerCount }} 封往来
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div class="chat-head-acts" role="group" aria-label="邮件操作">
-          <div
-            v-if="totalPeerCount > 1"
-            class="chat-mode-switch mini-pills sliding"
-            role="tablist"
-            aria-label="阅读视图"
-            :style="{ '--seg-idx': s.readerMode === 'chat' ? 0 : 1 }"
-            @keydown="onModeKeydown"
-          >
-            <span class="seg-slider" aria-hidden="true" />
-            <button
-              type="button"
-              role="tab"
-              class="chat-mode-btn mini-pill"
-              :class="{ active: s.readerMode === 'chat' }"
-              :aria-selected="s.readerMode === 'chat'"
-              :tabindex="s.readerMode === 'chat' ? 0 : -1"
-              @click="setReaderMode('chat')"
-            >
-              对话
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="chat-mode-btn mini-pill"
-              :class="{ active: s.readerMode === 'single' }"
-              :aria-selected="s.readerMode === 'single'"
-              :tabindex="s.readerMode === 'single' ? 0 : -1"
-              @click="setReaderMode('single')"
-            >
-              单封
-            </button>
-          </div>
-
-          <button
-            type="button"
-            class="icon-btn chat-head-btn star-btn"
-            :class="{ starred: isStarred(m) }"
-            :title="isStarred(m) ? '取消收藏 (S)' : '收藏邮件 (S)'"
-            :aria-label="isStarred(m) ? '取消收藏' : '收藏邮件'"
-            @click="toggleStar(m)"
-          >
-            <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="15" />
-          </button>
-
-          <button
-            v-if="replyContext"
-            type="button"
-            class="icon-btn chat-head-btn"
-            aria-label="快速回复"
-            title="快速回复 (R)"
-            @click="focusQuickReply"
-          >
-            <Icon name="reply" :size="16" />
-          </button>
-          <template v-if="!isCompactHeader">
-            <button
-              v-if="m.source === 'cloud'"
-              type="button"
-              class="icon-btn chat-head-btn"
-              title="转发当前邮件"
-              aria-label="转发当前邮件"
-              @click="forwardMail(m)"
-            >
-              <Icon name="forward" :size="15" />
-            </button>
-
-            <button
-              type="button"
-              class="icon-btn chat-head-btn"
-              title="复制正文"
-              aria-label="复制正文"
-              @click="copyMailBody(m)"
-            >
-              <Icon
-                :name="copiedField === `body:${keyOf(m)}` ? 'check' : 'copy'"
-                :size="14"
-              />
-            </button>
-
-            <button
-              v-if="s.resolvedTheme === 'dark' && hasAnyHtml"
-              type="button"
-              class="icon-btn chat-head-btn"
-              :title="forceLightPaper ? '切换回暗色正文' : '切换为白纸正文'"
-              aria-label="切换正文底色"
-              @click="forceLightPaper = !forceLightPaper"
-            >
-              <Icon :name="forceLightPaper ? 'moon' : 'sun'" :size="15" />
-            </button>
-
-            <button
-              type="button"
-              class="icon-btn chat-head-btn"
-              :disabled="!m.unread"
-              :title="m.unread ? '标为已读' : '已读'"
-              :aria-label="m.unread ? '标为已读' : '已读'"
-              @click="mark(m)"
-            >
-              <Icon name="check" :size="15" />
-            </button>
-
-            <button
-              type="button"
-              class="icon-btn chat-head-btn danger-hover"
-              title="删除邮件"
-              aria-label="删除邮件"
-              @click="remove(m)"
-            >
-              <Icon name="trash" :size="15" />
-            </button>
-          </template>
-
-          <button
-            v-else
-            type="button"
-            class="icon-btn chat-head-btn"
-            title="更多邮件操作"
-            aria-label="更多邮件操作"
-            @click="toggleHeaderMore"
-          >
-            <Icon name="more" :size="15" />
-          </button>
-        </div>
-      </header>
-
       <div class="chat-body-shell chat-stage">
-        <!-- Top-Aligned Single-Mail Document Mode (also automatic for isolated rich HTML mails) -->
+        <!-- Native Apple Mail Single-Message Letter View -->
         <div
           v-if="useDocView && singleMailMeta"
           ref="docScroll"
@@ -929,7 +946,12 @@ onBeforeUnmount(() => {
         >
           <article :key="singleMailMeta.key" class="doc-card">
             <header class="doc-head">
-              <h1 class="doc-subject">{{ singleMailMeta.subject }}</h1>
+              <div class="doc-subject-row">
+                <h1 class="doc-subject">{{ singleMailMeta.subject }}</h1>
+                <span class="doc-origin-tag">
+                  {{ m.source === "temp" ? "临时邮箱" : s.cfg.cloudMail?.label || "主力邮局" }}
+                </span>
+              </div>
               <div class="doc-envelope">
                 <span
                   class="avatar"
@@ -976,7 +998,7 @@ onBeforeUnmount(() => {
                     </dd>
                   </div>
                   <div v-if="singleMailMeta.toAddr" class="doc-meta-row">
-                    <dt>发送至</dt>
+                    <dt>收件人：</dt>
                     <dd>
                       <button
                         type="button"
@@ -998,7 +1020,10 @@ onBeforeUnmount(() => {
                   <time class="doc-date tabular" :title="singleMailMeta.date">
                     {{ singleMailMeta.displayDate }}
                   </time>
-                  <span v-if="isOutgoingMail(m) && !isSendFailed(m) && !isSendDelayed(m)">
+                  <span
+                    v-if="isOutgoingMail(m) && !isSendFailed(m) && !isSendDelayed(m)"
+                    class="doc-sent-label"
+                  >
                     {{ sendStatusLabel(m) }}
                   </span>
                 </div>
@@ -1142,7 +1167,7 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
-        <!-- Chat Conversation Mode -->
+        <!-- Native Apple Mail Top-Aligned Conversation Stack -->
         <div
           v-else
           ref="chatScroll"
@@ -1150,6 +1175,45 @@ onBeforeUnmount(() => {
           @scroll.passive="onStreamScroll"
         >
           <div class="chat-feed">
+            <header class="thread-head">
+              <div class="thread-head-main">
+                <span
+                  class="avatar avatar-thread"
+                  :style="avatarStyle(peerName, m.source === 'temp')"
+                  aria-hidden="true"
+                >
+                  {{ peerInitial }}
+                </span>
+                <div class="thread-head-copy">
+                  <div class="thread-head-title-row">
+                    <strong class="truncate">{{ peerName }}</strong>
+                    <span class="thread-head-count tabular">
+                      {{ totalPeerCount }} 封往来
+                    </span>
+                  </div>
+                  <div class="thread-head-sub">
+                    <button
+                      v-if="peerAddress"
+                      type="button"
+                      class="chat-peer-addr"
+                      :class="{ copied: copiedField === 'peer' }"
+                      title="点击复制对方邮箱地址"
+                      @click="copyPeerAddr"
+                    >
+                      <span class="truncate">{{ peerAddress }}</span>
+                      <Icon
+                        :name="copiedField === 'peer' ? 'check' : 'copy'"
+                        :size="11"
+                      />
+                    </button>
+                    <span v-if="headerChannelShort" class="chat-via truncate">
+                      · {{ headerChannelShort }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </header>
+
             <template v-for="b in renderBubbles" :key="b.key">
               <div v-if="b.showDate" class="chat-date-divider">
                 <span class="chat-date-pill">{{ b.dateText }}</span>
@@ -1166,34 +1230,120 @@ onBeforeUnmount(() => {
                 ]"
                 :data-bubble-key="b.key"
               >
-                <div v-if="b.direction === 'in'" class="chat-avatar-col">
-                  <span
-                    v-if="b.isLastInGroup"
-                    class="avatar avatar-bubble"
-                    :style="
-                      avatarStyle(sender(b.mail), b.mail.source === 'temp')
-                    "
-                  >
-                    {{ senderInitial(b.mail) }}
-                  </span>
-                </div>
-
                 <article
                   class="chat-bubble"
                   :class="[
                     b.direction,
                     {
                       rich: b.rich,
-                      'has-inline-meta': b.inlineMeta,
-                      'emoji-bubble': b.emojiOnly,
                       'send-failed': b.direction === 'out' && isSendFailed(b.mail),
-                      'tail-in': b.direction === 'in' && b.isLastInGroup,
-                      'tail-out': b.direction === 'out' && b.isLastInGroup,
                       selected: b.isSelected && renderBubbles.length > 1,
                     },
                   ]"
                   @click="selectBubble(b.mail)"
                 >
+                  <header class="thread-card-head">
+                    <div class="thread-card-sender">
+                      <span
+                        class="avatar avatar-bubble"
+                        :style="
+                          avatarStyle(
+                            b.direction === 'out' ? '我' : sender(b.mail),
+                            b.mail.source === 'temp',
+                          )
+                        "
+                        aria-hidden="true"
+                      >
+                        {{ b.direction === "out" ? "我" : senderInitial(b.mail) }}
+                      </span>
+                      <strong class="truncate">
+                        {{ b.direction === "out" ? "我" : sender(b.mail) }}
+                      </strong>
+                      <span
+                        v-if="b.direction === 'in' && b.mail.unread"
+                        class="bubble-unread-tag"
+                      >
+                        未读
+                      </span>
+                      <span
+                        v-if="b.direction === 'out' && isSendFailed(b.mail)"
+                        class="bubble-fail-tag"
+                        :title="sendFailureHint(b.mail)"
+                      >
+                        <Icon name="alert" :size="10.5" />
+                        <span>{{ sendStatusLabel(b.mail) }}</span>
+                      </span>
+                      <span
+                        v-else-if="b.direction === 'out' && isSendDelayed(b.mail)"
+                        class="bubble-delay-tag"
+                        title="投递延迟"
+                      >
+                        延迟
+                      </span>
+                      <span
+                        v-else-if="b.direction === 'out'"
+                        class="thread-sent-chip"
+                      >
+                        {{ b.mail.sendStatus === 2 ? "已送达" : "已发送" }}
+                      </span>
+                    </div>
+
+                    <div class="thread-card-right">
+                      <div class="bubble-hover-acts">
+                        <button
+                          type="button"
+                          class="bubble-hover-btn"
+                          :class="{ starred: isStarred(b.mail) }"
+                          :title="isStarred(b.mail) ? '取消收藏' : '收藏'"
+                          @click.stop="toggleStar(b.mail)"
+                        >
+                          <Icon
+                            :name="isStarred(b.mail) ? 'star-filled' : 'star'"
+                            :size="12"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          class="bubble-hover-btn"
+                          title="复制"
+                          @click.stop="copyMailBody(b.mail)"
+                        >
+                          <Icon
+                            :name="
+                              copiedField === `body:${b.key}` ? 'check' : 'copy'
+                            "
+                            :size="12"
+                          />
+                        </button>
+                        <button
+                          v-if="b.mail.source === 'cloud'"
+                          type="button"
+                          class="bubble-hover-btn"
+                          title="转发"
+                          @click.stop="forwardMail(b.mail)"
+                        >
+                          <Icon name="forward" :size="12" />
+                        </button>
+                        <button
+                          v-if="b.mail.id > 0"
+                          type="button"
+                          class="bubble-hover-btn danger"
+                          title="删除"
+                          @click.stop="remove(b.mail)"
+                        >
+                          <Icon name="trash" :size="12" />
+                        </button>
+                      </div>
+                      <Icon
+                        v-if="isStarred(b.mail)"
+                        name="star-filled"
+                        :size="11"
+                        class="star-indicator"
+                      />
+                      <time class="thread-card-time tabular">{{ b.clock }}</time>
+                    </div>
+                  </header>
+
                   <div v-if="b.subjectLabel" class="bubble-subject">
                     <span>{{ b.subjectLabel }}</span>
                   </div>
@@ -1267,7 +1417,6 @@ onBeforeUnmount(() => {
                   <div
                     v-else
                     class="bubble-text"
-                    :class="{ 'emoji-only': b.emojiOnly }"
                   >
                     <template
                       v-for="(part, i) in textParts(
@@ -1284,16 +1433,6 @@ onBeforeUnmount(() => {
                       </a>
                       <template v-else>{{ part }}</template>
                     </template>
-                    <span
-                      v-if="b.inlineMeta"
-                      class="bubble-meta-spacer"
-                      aria-hidden="true"
-                    >
-                      <span v-if="isStarred(b.mail)">★</span>
-                      <span v-if="b.direction === 'in' && b.mail.unread">未读</span>
-                      <span>{{ b.clock }}</span>
-                      <span v-if="b.direction === 'out'">✓</span>
-                    </span>
                   </div>
 
                   <div v-if="b.attachments.length" class="bubble-atts">
@@ -1335,111 +1474,7 @@ onBeforeUnmount(() => {
                     <Icon name="alert" :size="12" />
                     <span>{{ sendFailureHint(b.mail) }}</span>
                   </div>
-
-                  <div
-                    class="bubble-meta"
-                    :class="{
-                      inline: b.inlineMeta,
-                      'emoji-meta': b.emojiOnly,
-                    }"
-                  >
-                    <Icon
-                      v-if="isStarred(b.mail)"
-                      name="star-filled"
-                      :size="10.5"
-                      class="star-indicator"
-                    />
-                    <span
-                      v-if="b.direction === 'in' && b.mail.unread"
-                      class="bubble-unread-tag"
-                    >
-                      未读
-                    </span>
-                    <span
-                      v-if="b.direction === 'out' && isSendFailed(b.mail)"
-                      class="bubble-fail-tag"
-                      :title="sendFailureHint(b.mail)"
-                    >
-                      <Icon name="alert" :size="10.5" />
-                      <span>{{ sendStatusLabel(b.mail) }}</span>
-                    </span>
-                    <span
-                      v-else-if="b.direction === 'out' && isSendDelayed(b.mail)"
-                      class="bubble-delay-tag"
-                      title="投递延迟"
-                    >
-                      延迟
-                    </span>
-                    <time class="tabular">{{ b.clock }}</time>
-                    <span
-                      v-if="
-                        b.direction === 'out' &&
-                        !isSendFailed(b.mail) &&
-                        !isSendDelayed(b.mail)
-                      "
-                      class="bubble-sent-tick"
-                      :title="
-                        b.mail.sendStatus === 2 ? '对方邮局已送达' : '邮局已受理'
-                      "
-                      :aria-label="
-                        b.mail.sendStatus === 2 ? '对方邮局已送达' : '邮局已受理'
-                      "
-                    >
-                      <Icon
-                        :name="
-                          b.mail.sendStatus === 2 ? 'check-double' : 'check'
-                        "
-                        :size="b.mail.sendStatus === 2 ? 12 : 11.5"
-                      />
-                    </span>
-                  </div>
                 </article>
-
-                <div class="bubble-hover-acts">
-                  <button
-                    type="button"
-                    class="bubble-hover-btn"
-                    :class="{ starred: isStarred(b.mail) }"
-                    :title="isStarred(b.mail) ? '取消收藏' : '收藏'"
-                    @click.stop="toggleStar(b.mail)"
-                  >
-                    <Icon
-                      :name="isStarred(b.mail) ? 'star-filled' : 'star'"
-                      :size="12"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    class="bubble-hover-btn"
-                    title="复制"
-                    @click.stop="copyMailBody(b.mail)"
-                  >
-                    <Icon
-                      :name="
-                        copiedField === `body:${b.key}` ? 'check' : 'copy'
-                      "
-                      :size="12"
-                    />
-                  </button>
-                  <button
-                    v-if="b.mail.source === 'cloud'"
-                    type="button"
-                    class="bubble-hover-btn"
-                    title="转发"
-                    @click.stop="forwardMail(b.mail)"
-                  >
-                    <Icon name="forward" :size="12" />
-                  </button>
-                  <button
-                    v-if="b.mail.id > 0"
-                    type="button"
-                    class="bubble-hover-btn danger"
-                    title="删除"
-                    @click.stop="remove(b.mail)"
-                  >
-                    <Icon name="trash" :size="12" />
-                  </button>
-                </div>
               </div>
             </template>
           </div>
@@ -1512,56 +1547,65 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="tg-composer-card">
-            <div class="tg-reply-context">
-              <div class="tg-context-left">
-                <Icon name="reply" :size="12" class="tg-context-icon" />
-                <template v-if="replyContext.needsAccountPick">
-                  <label class="tg-pick-label" for="quick-account-pick">
-                    选择发件邮箱：
-                  </label>
-                  <select
-                    id="quick-account-pick"
-                    ref="quickAccount"
-                    v-model="manualReplyAccountId"
-                    class="tg-pick-select"
+          <div
+            class="tg-composer-card"
+            :class="{ expanded: quickExpanded }"
+            @focusin="quickFocused = true"
+            @focusout="onQuickFocusOut"
+          >
+            <div class="tg-context-collapse" :class="{ open: quickExpanded }">
+              <div class="tg-context-collapse-inner">
+                <div class="tg-reply-context">
+                  <div class="tg-context-left">
+                    <Icon name="reply" :size="12" class="tg-context-icon" />
+                    <template v-if="replyContext.needsAccountPick">
+                      <label class="tg-pick-label" for="quick-account-pick">
+                        选择发件邮箱：
+                      </label>
+                      <select
+                        id="quick-account-pick"
+                        ref="quickAccount"
+                        v-model="manualReplyAccountId"
+                        class="tg-pick-select"
+                      >
+                        <option :value="null">请选择发件邮箱…</option>
+                        <option
+                          v-for="acc in s.accounts"
+                          :key="acc.accountId"
+                          :value="acc.accountId"
+                        >
+                          {{ acc.email }}
+                        </option>
+                      </select>
+                    </template>
+                    <template v-else>
+                      <span
+                        class="tg-context-pill truncate"
+                        :title="`将使用 ${replyContext.account?.email || '未选择'} 发件`"
+                      >
+                        {{ replyContext.account?.email || "未确定账号" }}
+                      </span>
+                      <span
+                        v-if="!useDocView && replyContext.hasSubject"
+                        class="tg-context-subj truncate"
+                        :title="replyContext.subjectDisplay"
+                      >
+                        · {{ replyContext.subjectDisplay }}
+                      </span>
+                    </template>
+                  </div>
+                  <button
+                    type="button"
+                    class="ghost tg-expand-btn"
+                    title="展开完整写信弹窗（支持抄送、密送与附件）"
+                    aria-label="完整写信"
+                    @click="expandToCompose"
                   >
-                    <option :value="null">请选择发件邮箱…</option>
-                    <option
-                      v-for="acc in s.accounts"
-                      :key="acc.accountId"
-                      :value="acc.accountId"
-                    >
-                      {{ acc.email }}
-                    </option>
-                  </select>
-                </template>
-                <template v-else>
-                  <span
-                    class="tg-context-pill truncate"
-                    :title="`将使用 ${replyContext.account?.email || '未选择'} 发件`"
-                  >
-                    {{ replyContext.account?.email || "未确定账号" }}
-                  </span>
-                  <span
-                    v-if="!useDocView && replyContext.hasSubject"
-                    class="tg-context-subj truncate"
-                    :title="replyContext.subjectDisplay"
-                  >
-                    · {{ replyContext.subjectDisplay }}
-                  </span>
-                </template>
+                    <Icon name="expand" :size="12" />
+                    <span>完整写信</span>
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                class="ghost tg-expand-btn"
-                title="展开完整写信弹窗（支持抄送、密送与附件）"
-                aria-label="完整写信"
-                @click="expandToCompose"
-              >
-                <Icon name="expand" :size="12" />
-                <span>完整写信</span>
-              </button>
             </div>
 
             <div
@@ -1576,7 +1620,8 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="tg-composer-dock">
-              <EmojiPicker :disabled="s.sending" @select="insertQuickEmoji" />
+              <EmojiPicker v-if="quickExpanded" :disabled="s.sending" @select="insertQuickEmoji" />
+              <Icon v-else name="reply" :size="14" class="tg-dock-lead-icon" />
               <textarea
                 ref="quickInput"
                 v-model="quickText"
@@ -1588,6 +1633,16 @@ onBeforeUnmount(() => {
                 @input="resizeQuickInput"
                 @keydown="onQuickKeydown"
               />
+              <button
+                v-if="!quickExpanded"
+                type="button"
+                class="ghost tg-expand-btn compact"
+                title="展开完整写信弹窗"
+                aria-label="完整写信"
+                @click="expandToCompose"
+              >
+                <Icon name="expand" :size="12" />
+              </button>
               <button
                 type="button"
                 class="primary tg-dock-send"
@@ -1621,6 +1676,18 @@ onBeforeUnmount(() => {
           }"
           role="menu"
         >
+          <button
+            v-if="isUltraCompactHeader"
+            type="button"
+            class="pop-menu-item"
+            @click="
+              toggleStar(m);
+              headerMoreMenu = null;
+            "
+          >
+            <Icon :name="isStarred(m) ? 'star-filled' : 'star'" :size="14" />
+            <span>{{ isStarred(m) ? "取消收藏" : "收藏邮件" }}</span>
+          </button>
           <button
             v-if="m.source === 'cloud'"
             type="button"
